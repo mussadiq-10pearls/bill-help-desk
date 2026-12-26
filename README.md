@@ -2,11 +2,11 @@
 
 The Bill Helpdesk Assistant is a Streamlit application for reviewing Pakistani electricity bills. It uses local `rapidocr-onnxruntime` OCR, pure-Python Bill Checks and metrics, optional OpenAI text Q&A with `gpt-6-luna`, and English-only UI, answers, and draft replies.
 
-When `API_KEY` is absent, the app automatically enters offline preview mode: it uses JSON files under `.cache/` and local precomputed answers without crashing. OCR and all Bill Checks remain API-key-free.
+When both API key variables are absent, the app uses local OCR, cached JSON files when available, and bill-grounded precomputed answers. OCR and all Bill Checks remain API-key-free.
 
 ## Python 3.12 Setup
 
-Run all setup commands from the project root, where `source/` is located.
+Run all setup commands from the project root:
 
 ### Windows (PowerShell)
 
@@ -14,7 +14,7 @@ Run all setup commands from the project root, where `source/` is located.
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install -r source\requirements.txt
+python -m pip install -r requirements.txt
 Copy-Item source\.env.example source\.env
 cd source
 python -m streamlit run app.py
@@ -32,7 +32,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -r source/requirements.txt
+python -m pip install -r requirements.txt
 cp source/.env.example source/.env
 cd source
 python -m streamlit run app.py
@@ -44,14 +44,17 @@ The exact startup command in both platforms is:
 python -m streamlit run app.py
 ```
 
-Run this command from `source/`. For offline preview, leave `API_KEY` blank in `source/.env`. Optional OpenAI settings can be set with placeholder-free environment-variable names:
+Run this command from `source/`. For offline preview, leave both API key variables blank in `source/.env`. Optional OpenAI settings can be set with:
 
 ```text
 MODEL_PROVIDER=openai
 TEXT_MODEL=gpt-6-luna
+OPENAI_API_KEY=
 API_KEY=
 CACHE_DIR=.cache
 ```
+
+`OPENAI_API_KEY` is the primary key name. `API_KEY` is also accepted for compatibility.
 
 ## First-Run OCR Models
 
@@ -73,10 +76,18 @@ The command writes `../output/level1.csv` and `../output/level2.csv`. If the bil
 
 ## CSV Validation
 
-From `source/`, validate the generated files:
+From the project root, validate the generated files and use the included template explicitly:
 
 ```bash
-python validate_submission.py
+python source/validate_submission.py \
+  --level1-template test/csv/level1.csv \
+  --level2-template test/csv/level2.csv
+```
+
+On Windows PowerShell, run the command on one line:
+
+```powershell
+python source/validate_submission.py --level1-template test/csv/level1.csv --level2-template test/csv/level2.csv
 ```
 
 The validator checks 10 Level 1 rows, 120 Level 2 rows, valid single-line JSON, exact required columns, template row order, and no empty answer cells.
