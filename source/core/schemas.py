@@ -44,6 +44,8 @@ class HistoryEntry(BaseModel):
 
     month: str
     units: float | int
+    bill_amount: float | int | None = None
+    payment: float | int | str | None = None
 
 
 class Level1Extraction(BaseModel):
@@ -79,6 +81,10 @@ class ExtractionWrapper(BaseModel):
     level1: Level1Extraction
     multiplying_factor: float | int | None = None
     history: list[HistoryEntry] = Field(default_factory=list)
+    usage_history: dict[str, float | int] = Field(default_factory=dict)
+    is_net_metered: bool | None = None
+    net_metering_evidence: str | None = None
+    fpa_details: dict[str, float | int | str | None] = Field(default_factory=dict)
 
 
 # Friendly aliases for callers that may use conventional names.

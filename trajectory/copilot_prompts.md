@@ -255,3 +255,82 @@ st.sidebar.caption(
     "Offline preview mode is active. No API key is configured, so "
     "cached bill results and bill-grounded local answers are used."
 )
+```
+
+### 15.
+Currently, when a user asks about a past month printed on the bill (e.g., "How does my usage this month compare with July 2026?"), `qa.py` says the data is not available because it only looks at the Level 1 JSON, which does not include the bill's usage history table.
+
+Please fix this cleanly without changing the Level 1 CSV schema:
+1. Inspect the raw OCR output for the bill's printed monthly consumption history table (KE, LESCO, and IESCO formats).
+2. Extract the history entries into a separate dict `usage_history: dict[str, float]` mapping `YYYY-MM` -> units (e.g., `{"2026-07": 239}`), and store it in the cached bill metadata (NOT inside the `level1.csv` JSON output).
+3. Update `source/core/qa.py` so that when a question mentions a previous month/year (like "July 2026"), it looks up that month in `usage_history` and computes the exact difference and percentage change in pure Python before generating the reply.
+4. Keep `level1.csv` strictly matching the required challenge schema (no extra keys).
+
+Test it on this September 2026 bill with the question "How does my usage this month compare with July 2026?" and print the extracted `usage_history` and the new answer.
+
+### 16.
+Inspect `source/core/qa.py`, `source/core/extractor.py`, and `source/run_batch.py`.
+
+We found two critical bugs in `output/level2.csv`:
+1. `qa.py` / `run_batch.py` maps `Q1`–`Q12` to hardcoded generic answers (e.g., Q2 outputs total charges/taxes instead of the highest-consumption month, Q3 outputs current bill instead of FPA/FCA, Q4 says `due_date` is unavailable even though it's in Level 1 JSON, Q12 outputs Bill Check results instead of next-month bill estimate).
+2. 9 of the 12 actual test questions in `level2.csv` (Q2, Q5, Q6, Q7, Q8, Q9, Q10, Q11, Q12) require the 12-month billing/usage/payment history table printed on the bill, and Q1 checks for net-metering (solar) indicators, and Q3 checks FPA/FCA.
+
+Please fix this cleanly WITHOUT changing the required `level1.csv` schema:
+1. In `source/core/extractor.py`, extract extra **internal metadata** (stored alongside cached JSON, NOT written to `level1.csv`):
+   - `usage_history`: list/dict of the printed 12-month history (`month`, `units`, `bill_amount`, `payment` if printed)
+   - `is_net_metered` + brief evidence text (e.g., export/import readings, solar label, or absence of them)
+   - `fpa_details` (FPA/FCA amount and applicable month if printed)
+2. In `source/core/qa.py`:
+   - REMOVE any hardcoded `question_id` -> canned answer mapping.
+   - Always route/answer based on the **actual `question` text** (so `run_batch.py` and `app.py` use the exact same logic).
+   - Compute all numbers in pure Python for Q1–Q12 (highest month, YoY diff, 12-month average, Jun–Aug vs Dec–Feb, payment status, 3-month trend, trend forecast, annual average monthly budget, last-month unit estimate, late surcharge diff).
+   - If a specific bill's image genuinely doesn't show a value (e.g., redacted or missing history row), explicitly state that it isn't available on the bill.
+   - Fix the `due_date` lookup bug where Q4 reports `due_date` as missing when it exists in Level 1 JSON.
+3. Re-run `source/run_batch.py` to regenerate `output/level2.csv` (keeping `output/level1.csv` schema untouched), then run `source/validate_submission.py`.
+4. Print the updated Q1–Q12 answers for `IESCO_0002` and `KESC_0005` so we can verify every single answer matches its question.
+
+### 17. Sanity check
+Run a read-only sanity check on the current submission deliverables. Do NOT modify any code, cache, or CSV files.
+
+1. Run `python source/validate_submission.py` and print the full output.
+2. Verify `output/level1.csv`:
+   - Confirm exactly 10 rows, valid single-line JSON, and zero empty cells.
+   - Check every bill for internal math consistency (reading diff vs. units, charges sum vs. total_charges, taxes sum vs. total_taxes, total_charges + total_taxes vs. current_bill).
+   - Check for any swapped dates (e.g., `reading_date` after `issue_date`).
+3. Verify `output/level2.csv`:
+   - Confirm exactly 120 rows (10 bills x Q1–Q12), exact template column names and row order, and zero empty answers.
+   - Spot-check `IESCO_0002` Q3: verify whether the FPA/FCA amount (`371 PKR`) is actually the FPA/FCA line on the bill or if it accidentally grabbed July 2026's units (`371`). Also check if the FPA/FCA month is printed.
+   - Check if any other bill in `level2.csv` has suspiciously repeated values across Q3 and Q9/Q12 or obvious copy-paste errors.
+4. Check repository hygiene:
+   - Confirm `source/.env` is NOT tracked/included, `source/.env.example` exists with placeholder keys, and `README.md` + `trajectory/` are present.
+
+Report pass/fail for each item and list anything that still needs a quick fix.
+
+### 18. fix issue after sanity check
+Apply ONLY these targeted fixes. Do NOT rewrite or touch any working Level 1 parsing logic for KESC, IESCO, or LESCO charges/taxes/readings/units.
+
+1. **LESCO_0001 & LESCO_0002 FPA (Q3):**
+   - In the FPA helper (not Level 1 extraction), reject any candidate amount that matches `payable_within_due_date` or `payable_after_due_date` (currently grabbing `8567` on `LESCO_0001` and `24372` on `LESCO_0002`).
+   - Check the raw OCR lines for `FPA` / `FCA` on both bills and parse the real FPA amount (and month if printed); if not clearly present, return `null` instead of guessing.
+2. **LESCO_0002 July 2026 usage (`17189`):**
+   - Inspect the raw OCR lines around `JUL` / `2026` for `LESCO_0002` in the usage-history parser.
+   - Fix why it grabbed `17189` instead of the real July 2026 units (e.g., it likely grabbed a bill amount or adjacent column) and guard the history parser against obvious bill-amount outliers.
+3. **IESCO_0003 & LESCO_0008 dates:**
+   - Do NOT swap them blindly—inspect the OCR lines around `reading_date` and `issue_date` for `IESCO_0003` and `LESCO_0008` and tell me what is actually printed on the bill. Only swap if OCR clearly inverted them.
+4. **validate_submission.py:**
+   - Make `test/csv/level2.csv` the default template path when no explicit template flag is passed.
+
+Re-run `run_batch.py` (using cached OCR), regenerate `output/level2.csv`, run `python source/validate_submission.py`, and print the updated:
+- `LESCO_0001` Q3
+- `LESCO_0002` Q2, Q3, Q9
+
+### 19. fixing trend issue
+Asking the trend question in the app returned:
+"Using the linear trend in the last 12 months (or all available months if fewer), the next-month estimate is 0 units."
+
+Please inspect the linear trend handler in `source/core/qa.py` and fix it without modifying `output/level1.csv`, `output/level2.csv`, or `source/core/extractor.py`:
+1. Check why the estimate came out as `0 units` for the selected bill (e.g., missing/empty `usage_history`, `None` coerced to `0`, or `max(0, predicted)` clamping a negative slope).
+2. If there are fewer than 2 valid non-null numeric `(month, units)` points in the selected window, return a clear message like:
+   `"Insufficient usage history to estimate next month's consumption."` (never `0 units`).
+3. If the linear regression mathematically predicts `<= 0` units (sharp downward trend), still show the exact calculation/figures (slope, recent months used) and clearly note it's a rough linear estimate floored at 0 (or explain why the slope is negative).
+4. Re-test on that same bill and print the exact input `(month, units)` list used plus the new response.

@@ -108,7 +108,17 @@ def process_batch(
             raise RuntimeError(f"Could not extract bill {bill_id}: {exc}") from exc
 
         wrappers.append(wrapper)
-        answers_by_bill[bill_id] = answer_all_questions(wrapper)
+        bill_questions = {
+            str(row.get("question_id", "")).strip(): str(row.get("question", "")).strip()
+            for row in level2_rows
+            if str(row.get("bill_id", "")).strip() == bill_id
+            and str(row.get("question_id", "")).strip()
+            and str(row.get("question", "")).strip()
+        }
+        answers_by_bill[bill_id] = answer_all_questions(
+            wrapper,
+            bill_questions if bill_questions else None,
+        )
         bill_check(wrapper)
 
     output_path = Path(output_dir)

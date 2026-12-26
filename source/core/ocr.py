@@ -90,8 +90,8 @@ def preprocess_image(image_path: str | Path) -> Any:
     return clahe.apply(denoised)
 
 
-def ocr_image(image_path: str | Path) -> list[OCRLine]:
-    """Run RapidOCR and sort detections into readable top-to-bottom lines."""
+def ocr_image_raw(image_path: str | Path) -> list[OCRLine]:
+    """Run OCR and return sorted individual detections without line merging."""
     processed = preprocess_image(image_path)
     result, _ = get_ocr_engine()(processed)
     if not result:
@@ -114,6 +114,12 @@ def ocr_image(image_path: str | Path) -> list[OCRLine]:
         sum(point[1] for point in line.box) / 4,
         sum(point[0] for point in line.box) / 4,
     ))
+    return detections
+
+
+def ocr_image(image_path: str | Path) -> list[OCRLine]:
+    """Run RapidOCR and sort detections into readable top-to-bottom lines."""
+    detections = ocr_image_raw(image_path)
 
     merged: list[OCRLine] = []
     for line in detections:
