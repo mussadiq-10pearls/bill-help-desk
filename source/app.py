@@ -171,7 +171,9 @@ def _ocr_metadata(
     )
 
 
-@st.cache_resource(show_spinner="Loading bill data...")
+@st.cache_resource(
+    show_spinner="Loading bill data, preparing the cache, and running checks. This may take a minute..."
+)
 def ensure_bill_cached(bill_id: str, image_path: str | Path) -> ExtractionWrapper:
     """Ensure a selected bill has a complete, reusable cache entry."""
     image_path = Path(image_path)
