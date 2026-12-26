@@ -1,6 +1,7 @@
+![CI](https://github.com/mussadiq-10pearls/bill-help-desk/actions/workflows/ci.yml/badge.svg)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B.svg)
 # Bill Helpdesk Assistant
-
-
 ## Preview
 ![Bill Helpdesk Assistant](demo/dashboard.png)
 
@@ -19,6 +20,32 @@ When both API key variables are absent, the app uses local OCR, cached JSON file
 ## Python 3.12 Setup
 
 Run all setup commands from the project root:
+
+### Quick project commands
+
+Choose the option for your platform:
+
+**Windows (PowerShell):**
+
+```powershell
+.\run.ps1 setup
+.\run.ps1 run
+.\run.ps1 test
+.\run.ps1 validate
+```
+
+**macOS / Linux (Make):**
+
+```bash
+make setup
+make run
+make test
+make validate
+```
+
+These helper commands assume you have already activated a virtual environment (see the manual setup below). `setup` installs the project dependencies and pytest and creates `source/.env` only if it does not already exist. `run`, `test`, and `validate` start the app, run the unit tests, or validate the submission CSVs.
+
+### Manual setup
 
 ### Windows (PowerShell)
 
@@ -67,6 +94,8 @@ CACHE_DIR=.cache
 ```
 
 `OPENAI_API_KEY` is the primary key name. `API_KEY` is also accepted for compatibility.
+
+---
 
 ## First-Run OCR Models
 
@@ -184,3 +213,7 @@ flowchart TD
 ## AI Usage Disclosure
 
 GitHub Copilot Agent Mode was used to implement and verify this project. OpenAI text generation is optional and is used only for configured text parsing and batched English Q&A. OCR is performed locally. No API key is committed, hardcoded, or required for offline preview.
+
+- Strict bill-grounding (answers strictly from extracted bill data + computed metrics; never guesses missing values).
+- Scope enforcement (politely refuses off-topic requests like coding, math, or unrelated questions).
+- Deterministic offline fallback (no crash if OPENAI_API_KEY is missing or rate-limited).
