@@ -94,6 +94,66 @@ The validator checks 10 Level 1 rows, 120 Level 2 rows, valid single-line JSON, 
 
 ## Architecture / Design Decisions
 
+```mermaid
+flowchart TD
+    Input["Bill images and CSV templates"]
+
+    subgraph EntryPoints["Entry points"]
+        UI["source/app.py<br/>Streamlit UI"]
+        Batch["source/run_batch.py<br/>Batch CLI"]
+    end
+
+    subgraph Core["source/core pipeline"]
+        Schemas["schemas.py<br/>Pydantic bill schema"]
+        Preprocess["preprocess.py<br/>resize for OCR"]
+        OCR["ocr.py<br/>RapidOCR text extraction"]
+        Extractor["extractor.py<br/>SHA-256 extraction"]
+        Cache[("CACHE_DIR<br/>SHA-256 JSON cache")]
+        OpenAI["llm.py<br/>optional OpenAI text model"]
+        LocalParser["provider parsers<br/>KE, LESCO, IESCO"]
+        Checks["checks.py<br/>four Bill Checks"]
+        QA["qa.py<br/>metrics, English Q&A<br/>& precomputed fallback"]
+        CSV["csv_io.py<br/>template-preserving CSV"]
+    end
+
+    OutputUI["UI dashboard<br/>details, checks, charts, drafts"]
+    OutputCSV["output/level1.csv<br/>output/level2.csv"]
+    Validator["source/validate_submission.py<br/>submission validation"]
+
+    Input --> UI
+    Input --> Batch
+    UI --> Extractor
+    Batch --> Extractor
+
+    Extractor -->|"SHA-256 lookup"| Cache
+    Cache -->|"cached result"| Extractor
+    Extractor --> Preprocess
+    Preprocess --> OCR
+    OCR -->|"OCR text"| Extractor
+    Extractor -->|"API-key text parsing"| OpenAI
+    OpenAI -->|"validated result"| Schemas
+    Extractor -.->|"offline / no API key"| LocalParser
+    LocalParser --> Schemas
+    Schemas --> Extractor
+    Extractor -->|"store result"| Cache
+
+    Extractor --> Checks
+    Extractor --> QA
+    Batch -->|"12 Level 2 answers"| QA
+    Batch -->|"run bill_check"| Checks
+    Checks -->|"BILL_CHECK_JSON"| QA
+    Checks -->|"1.0 shared tolerance"| OutputUI
+    QA -->|"optional batched call"| OpenAI
+    OpenAI -->|"text answers"| QA
+    QA -->|"metrics, answers, draft replies"| OutputUI
+    UI --> OutputUI
+
+    Batch -->|"template and answer rows"| CSV
+    CSV --> OutputCSV
+    OutputCSV --> Validator
+    CSV -->|"read and write helpers"| Validator
+```
+
 - `core/extractor.py` owns SHA-256 cache lookup, local OCR, and extraction fallback.
 - `core/checks.py` performs all four Bill Checks with a 1 PKR/unit tolerance.
 - `core/qa.py` precomputes metrics and answers Q&A in English.

@@ -97,7 +97,7 @@ Please optimize `source/core/ocr.py`, `source/core/preprocess.py`, and `source/a
 
 Stop after listing the changes made.
 
-### 3.
+### 4.
 On `KESC_0006`, `extractor.py` has two extraction bugs:
 1. It assigned the `current_bill` total (`19963.87`) to `charges[0]` (`energy`), while also extracting `taxes` (`3361.12`), causing `total_charges + total_taxes` (`23324.99`) to double-count taxes.
 2. It assigned the late payment surcharge (`1660.28`) to `payable_after_due_date` instead of the actual total after due date (which should be >= `payable_within_due_date`).
@@ -108,7 +108,7 @@ Please inspect the raw OCR output for `KESC_0006` and update `source/core/extrac
 
 Clear `.cache/` for `KESC_0006`, re-run extraction + checks on `KESC_0006`, and print the updated JSON and check results.
 
-### 4.
+### 5.
 In `source/app.py`, when no bill row is selected in the Cases table (and no image is uploaded), the right panel still defaults to showing the first case's report (IESCO 2026-10) while the left panel says "Upload one or more bill images to begin."
 
 Please update `source/app.py`:
@@ -118,7 +118,7 @@ Please update `source/app.py`:
 
 Stop after explaining the change made.
 
-### 5.
+### 6.
 KE bills are now extracting accurately, so DO NOT change or break any KE parsing logic. LESCO and IESCO bills still have incorrect/missing fields.
 
 Please update `source/core/extractor.py` safely:
@@ -131,7 +131,7 @@ Please update `source/core/extractor.py` safely:
 
 Do not touch `app.py`, `checks.py`, `qa.py`, or `csv_io.py`.
 
-### 6.
+### 7.
 In `source/app.py`, there are two UI selection bugs:
 1. The **Original bill** image logic is inverted: selecting a row's checkbox hides the image, and unselecting it shows the image.
 2. No bill is selected by default when files are uploaded or loaded from the Bills folder.
@@ -143,7 +143,7 @@ Please fix `source/app.py`:
 
 Stop after explaining the change made.
 
-### 7.
+### 8.
 All extraction and Bill Check logic is working accurately, so DO NOT touch any file inside `core/`, `run_batch.py`, or `validate_submission.py`.
 
 Please polish ONLY the visual design and layout of `source/app.py` (and add `source/.streamlit/config.toml` for a clean theme) to make the app look like a modern, professional helpdesk dashboard:
@@ -230,3 +230,19 @@ Please tighten the system prompt in `source/core/qa.py`:
 4. Keep the existing bill JSON + Bill Check grounding intact and do NOT touch any other file.
 
 Test it against "write me python code that add 2+2" and "why is my bill too high?" and print both responses.
+
+### 11.
+Inspect the current codebase (`source/app.py`, `source/run_batch.py`, `source/validate_submission.py`, and all modules inside `source/core/`), then add a clean Mermaid architecture diagram to the root `README.md` under `## Architecture / Design Decisions`.
+
+Requirements:
+1. Base every node, label, module name, and data flow strictly on what actually exists in the code (do NOT invent modules or features).
+2. Show the full end-to-end flow:
+   - Input bill images & templates
+   - Entry points (Streamlit UI and batch CLI)
+   - Shared `source/core/` pipeline modules and their responsibilities
+   - Cache lookup/storage and optional OpenAI text model path (including offline fallback)
+   - Outputs (UI dashboard, CSV generation, and `validate_submission.py`)
+3. Use valid GitHub-flavored Mermaid syntax (`flowchart LR` or `flowchart TD`) with short, readable node labels so it renders cleanly in both dark and light mode.
+4. Do NOT modify any Python files, CSV files, or other sections of `README.md`.
+
+When finished, summarize the exact flow you verified from the code.
