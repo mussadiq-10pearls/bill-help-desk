@@ -125,6 +125,8 @@ def _find_template(level: str) -> Path | None:
         PROJECT_DIR / "templates" / f"{level}.csv",
         SOURCE_DIR / "templates" / f"{level}_template.csv",
         SOURCE_DIR / "templates" / f"{level}.csv",
+        PROJECT_DIR / "test" / "csv" / f"{level}_template.csv",
+        PROJECT_DIR / "test" / "csv" / f"{level}.csv",
     ]
     return next((path for path in candidates if path.is_file()), None)
 

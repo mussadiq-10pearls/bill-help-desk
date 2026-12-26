@@ -13,7 +13,7 @@ from typing import Iterable
 from dotenv import load_dotenv
 from pydantic import ValidationError
 
-from .ocr import OCRError, lines_to_text, ocr_image
+from .ocr import OCRError, OCRLine, lines_to_text, ocr_image, ocr_image_raw
 from .schemas import ExtractionWrapper, HistoryEntry, Level1Extraction
 
 
@@ -226,6 +226,154 @@ def _month_value(text: str) -> str | None:
             year += 2000
         return f"{year:04d}-{month:02d}"
     return None
+
+
+def _extract_usage_history_from_ocr(
+    ocr_lines: list[OCRLine],
+    raw_lines: list[OCRLine],
+    filename: str,
+) -> dict[str, float | int]:
+    """Extract usage-history rows by month name and OCR column position."""
+    month_numbers = {
+        "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+        "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+    }
+    month_pattern = re.compile(
+        r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|"
+        r"jun(?:e)?|jul(?:y)?|jut|aug(?:ust)?|sep(?:t(?:ember)?)?|"
+        r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|uer)\b",
+        re.IGNORECASE,
+    )
+
+    table_start: float | None = None
+    table_end: float | None = None
+    for line in ocr_lines:
+        if re.search(
+            r"\b(bill\s*history|payment\s*history|usage\s*history|"
+            r"consumption\s*history|12[\s-]*month)\b",
+            line.text,
+            re.IGNORECASE,
+        ):
+            table_start = sum(point[1] for point in line.box) / 4
+            table_end = table_start + 300
+            break
+
+    result: dict[str, float | int] = {}
+    text = lines_to_text(ocr_lines)
+    bill_month_match = re.search(
+        r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|"
+        r"jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|"
+        r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[\s\-]*(20\d{2}|\d{2})\b",
+        text,
+        re.IGNORECASE,
+    )
+    bill_year: int | None = None
+    bill_month_number: int | None = None
+    if bill_month_match:
+        name = bill_month_match.group(1).lower()[:3]
+        bill_month_number = month_numbers.get(name)
+        parsed_year = int(bill_month_match.group(2))
+        bill_year = parsed_year if parsed_year >= 2000 else 2000 + parsed_year
+
+    def month_year(month_number: int) -> int | None:
+        if bill_year is not None and bill_month_number is not None:
+            return bill_year - 1 if month_number > bill_month_number else bill_year
+        return None
+
+    for month_line in raw_lines:
+        month_match = month_pattern.search(month_line.text)
+        if not month_match:
+            continue
+        month_y = sum(point[1] for point in month_line.box) / 4
+        month_x = sum(point[0] for point in month_line.box) / 4
+        if table_start is not None and month_y < table_start - 10:
+            continue
+        if table_end is not None and month_y > table_end:
+            continue
+
+        month_name = month_match.group(1).lower()[:3]
+        if month_name == "jut":
+            month_name = "jul"
+        if month_name == "uer":
+            month_name = "jan"
+        if month_name == "uer":
+            month_name = "jan"
+        month_number = month_numbers.get(month_name)
+        if month_number is None:
+            continue
+
+        year: int | None = None
+        candidates: list[tuple[float, float | int]] = []
+        same_row = [
+            candidate
+            for candidate in raw_lines
+            if abs(
+                sum(point[1] for point in candidate.box) / 4 - month_y
+            ) <= 14
+        ]
+        for candidate in same_row:
+            candidate_text = candidate.text.strip()
+            candidate_x = sum(point[0] for point in candidate.box) / 4
+            year_match = re.fullmatch(r"(20\d{2}|\d{2})", candidate_text)
+            if year_match:
+                if abs(candidate_x - month_x) <= 60:
+                    parsed = int(year_match.group(1))
+                    year = parsed if parsed >= 2000 else 2000 + parsed
+                    break
+
+        if year is None:
+            year = month_year(month_number)
+        if year is None:
+            continue
+
+        for candidate in same_row:
+            candidate_text = candidate.text.strip()
+            if not re.fullmatch(r"[+-]?\d[\d,]*(?:\.\d+)?", candidate_text):
+                continue
+            candidate_x = sum(point[0] for point in candidate.box) / 4
+            if candidate_x <= month_x + 50:
+                continue
+            units = _number(candidate_text)
+            if units is None or float(units) < 0 or float(units) > 10000:
+                continue
+            candidates.append((abs(candidate_x - month_x), units))
+
+        if candidates:
+            _, units = min(candidates, key=lambda item: item[0])
+            result[f"{year:04d}-{month_number:02d}"] = units
+
+    for month_line in ocr_lines:
+        month_match = month_pattern.search(month_line.text)
+        if not month_match:
+            continue
+        month_y = sum(point[1] for point in month_line.box) / 4
+        if table_start is not None and month_y < table_start - 10:
+            continue
+        if table_end is not None and month_y > table_end:
+            continue
+
+        month_name = month_match.group(1).lower()[:3]
+        if month_name == "jut":
+            month_name = "jul"
+        month_number = month_numbers.get(month_name)
+        if month_number is None:
+            continue
+        year = month_year(month_number)
+        if year is None:
+            continue
+
+        numbers = [
+            _number(number)
+            for number in re.findall(r"[+-]?\d[\d,]*(?:\.\d+)?", month_line.text)
+        ]
+        for units in (number for number in numbers if number is not None):
+            if float(units) <= 99:
+                continue
+            if 0 <= float(units) <= 10000:
+                result.setdefault(f"{year:04d}-{month_number:02d}", units)
+                break
+
+    return dict(sorted(result.items()))
 
 
 def _dates_in_context(lines: list[str], start: int, distance: int = 2) -> list[str]:
@@ -1131,6 +1279,16 @@ Never invent missing or redacted values; use null and [].
 KESC_* means provider KE.
 Credits and subsidies are negative. Dates use YYYY-MM-DD (bill_month YYYY-MM).
 Classify charges and taxes by the section printed, preserve duplicate types, skip blank and zero entries.
+
+History extraction is mandatory. Extract every printed 12-month row from the IESCO, LESCO, or KE
+12-month consumption/history/bill-history table. Do not stop after two or a few rows.
+Return history as a complete JSON array with exactly one object per printed month:
+{{"month":"YYYY-MM","units":<numeric units>,"bill_amount":<numeric PKR bill amount or null>}}.
+For IESCO/LESCO/KE layouts, bill_amount is the bill amount shown beside that month's units.
+Strip commas and currency symbols; never return strings containing commas or PKR.
+Preserve the month/year printed on the image. Do not infer, relabel, or shift a month unless that month
+is printed in text. If a cell is truly blank/redacted/unreadable, use null for that cell.
+Do not use the 12-month table's bar-chart labels or current bill as substitutes for a history month.
 OCR text:
 {text}
 """
@@ -1142,10 +1300,21 @@ OCR text:
             return None
         payload = json.loads(response_text)
         mf = payload.pop("multiplying_factor", None)
-        history = payload.pop("history", [])
+        history = payload.pop("history", payload.pop("usage_history", []))
+        if isinstance(history, dict):
+            history = [
+                {"month": month, "units": units, "bill_amount": None}
+                for month, units in history.items()
+            ]
         level1 = Level1Extraction.model_validate(payload)
         normalized_history = [HistoryEntry.model_validate(item) for item in history]
-        return ExtractionWrapper(level1=level1, multiplying_factor=mf, history=normalized_history)
+        usage_history = {entry.month: entry.units for entry in normalized_history}
+        return ExtractionWrapper(
+            level1=level1,
+            multiplying_factor=mf,
+            history=normalized_history,
+            usage_history=usage_history,
+        )
     except (json.JSONDecodeError, ValidationError, KeyError, TypeError, AttributeError):
         return None
 
@@ -1158,18 +1327,76 @@ def extract_bill(image_path: str | Path) -> ExtractionWrapper:
 
     image_hash = sha256_image(path)
     cached = get_cached_result(image_hash)
-    if cached is not None:
+    if cached is not None and len(cached.usage_history) >= 10:
         return cached
+    cache_file = get_cache_dir() / f"{image_hash}.json"
+    if cache_file.exists():
+        cache_file.unlink()
 
     try:
         lines = ocr_image(path)
         text = lines_to_text(lines)
+        merged_lines = lines
+        raw_lines = ocr_image_raw(path)
+        table_start = next(
+            (
+                sum(point[1] for point in line.box) / 4
+                for line in lines
+                if re.search(r"\b(bill\s*history|payment\s*history|usage\s*history|consumption\s*history|12[\s-]*month)\b", line.text, re.IGNORECASE)
+            ),
+            None,
+        )
+        if table_start is not None:
+            try:
+                from .ocr import preprocess_image, get_ocr_engine
+
+                processed = preprocess_image(path)
+                crop_top = max(0, int(table_start - 30))
+                crop_bottom = min(processed.shape[0], int(table_start + 220))
+                crop = processed[crop_top:crop_bottom, :]
+                detections, _ = get_ocr_engine()(crop)
+                for item in detections or []:
+                    box = item[0]
+                    extra_box = tuple(
+                        (
+                            float(point[0]),
+                            float(point[1]) + crop_top,
+                        )
+                        for point in box
+                    )
+                    if len(extra_box) == 4:
+                        raw_lines.append(
+                            OCRLine(
+                                text=str(item[1]).strip(),
+                                box=extra_box,
+                                confidence=float(item[2]) if len(item) > 2 else 0.0,
+                            )
+                        )
+            except (OCRError, ImportError, AttributeError):
+                pass
     except OCRError as exc:
         raise ExtractionError(str(exc)) from exc
 
     result = _extract_with_llm(text, path.name)
     if result is None:
         result = parse_ocr_text(text, path.name)
+
+    parsed_usage_history = _extract_usage_history_from_ocr(
+        merged_lines,
+        raw_lines,
+        path.name,
+    )
+    if len(parsed_usage_history) > len(result.usage_history):
+        history = [
+            HistoryEntry(month=month, units=units)
+            for month, units in sorted(parsed_usage_history.items())
+        ]
+        result = result.model_copy(
+            update={
+                "history": history,
+                "usage_history": parsed_usage_history,
+            }
+        )
 
     save_cached_result(image_hash, result)
     return result

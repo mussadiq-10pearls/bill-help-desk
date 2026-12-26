@@ -1,121 +1,121 @@
 bill_id,question_id,question,answer
-IESCO_0002,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,The bill is for 2026-08 from IESCO.
-IESCO_0002,Q2,Which month in the last 12 months had the highest units consumed?,"Total charges are 29,807 and total taxes are 8,516."
-IESCO_0002,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?","The current bill amount is 38,323."
-IESCO_0002,Q4,"If I don't pay on time, what late payment surcharges will be added?","The due date is not available. The amount payable within the due date is 69,897."
-IESCO_0002,Q5,Am I consuming more units than in the same month last year?,"The amount payable after the due date is 72,878; the late surcharge difference is 2,981."
-IESCO_0002,Q6,"What are my average monthly units consumed, and how does this month compare?",The bill records 676.49 units consumed.
-IESCO_0002,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,The estimated cost per unit including tax is 56.65.
-IESCO_0002,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?",The estimated cost per unit excluding tax is 44.06.
-IESCO_0002,Q9,Have my units consumed gone up or down over the last 3 months?,Tax represents 22.22% of the bill total.
-IESCO_0002,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?","Arrears are 31,203."
-IESCO_0002,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?",Month-over-month usage deltas are not available.
-IESCO_0002,Q12,"If I consume the same units as last month, what would my bill be roughly?","The units, charges, taxes, and current bill checks all match within the allowed tolerance. No mismatches are reported."
-IESCO_0003,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,The bill is for September 2026 from IESCO.
-IESCO_0003,Q2,Which month in the last 12 months had the highest units consumed?,"Total charges are 1,243 and total taxes are 234."
-IESCO_0003,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?","The current bill amount is 1,477."
-IESCO_0003,Q4,"If I don't pay on time, what late payment surcharges will be added?","The due date is not available. The amount payable by the due date is 1,649."
-IESCO_0003,Q5,Am I consuming more units than in the same month last year?,"The amount payable after the due date is 1,773; the late surcharge difference is 124."
-IESCO_0003,Q6,"What are my average monthly units consumed, and how does this month compare?",The bill shows 57.76 units consumed.
-IESCO_0003,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,The estimated cost per unit including tax is 25.57.
-IESCO_0003,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?",The estimated cost per unit excluding tax is 21.52.
-IESCO_0003,Q9,Have my units consumed gone up or down over the last 3 months?,Taxes are 15.84% of the bill total.
-IESCO_0003,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?",Arrears information is not available.
-IESCO_0003,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?",Month-over-month usage deltas are not available.
-IESCO_0003,Q12,"If I consume the same units as last month, what would my bill be roughly?","The units, charges, taxes, and current bill checks all match. No mismatches were found; due-date amounts are not included in the available checks."
-IESCO_0005,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"The bill is for September 2026, from IESCO."
-IESCO_0005,Q2,Which month in the last 12 months had the highest units consumed?,"Total charges are 6,709 and total taxes are 1,295."
-IESCO_0005,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?","The current bill is 8,004."
-IESCO_0005,Q4,"If I don't pay on time, what late payment surcharges will be added?","The due date is not available. The amount payable within the due date is 8,603."
-IESCO_0005,Q5,Am I consuming more units than in the same month last year?,"The amount payable after the due date is 9,274. The late surcharge difference is 671."
-IESCO_0005,Q6,"What are my average monthly units consumed, and how does this month compare?",The bill records 176.66 units consumed.
-IESCO_0005,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,The estimated cost per unit including tax is 45.31.
-IESCO_0005,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?",The estimated cost per unit excluding tax is 37.98.
-IESCO_0005,Q9,Have my units consumed gone up or down over the last 3 months?,Taxes are 16.18% of the bill total.
-IESCO_0005,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?",Arrears information is not available.
-IESCO_0005,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?",Month-over-month usage deltas are not available.
-IESCO_0005,Q12,"If I consume the same units as last month, what would my bill be roughly?","The units, charges, taxes, and current bill checks all match within the allowed tolerance. No mismatch requiring review is shown."
-KESC_0002,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"The bill is for 2026-09, and the provider is KE."
-KESC_0002,Q2,Which month in the last 12 months had the highest units consumed?,"Total charges are 6,359.24 and total taxes are 1,261.29."
-KESC_0002,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?","The current bill is 7,620.53."
-KESC_0002,Q4,"If I don't pay on time, what late payment surcharges will be added?","The due date is not available. The amount payable within the due date is 7,621."
-KESC_0002,Q5,Am I consuming more units than in the same month last year?,The amount payable after the due date and the late surcharge difference are not available.
-KESC_0002,Q6,"What are my average monthly units consumed, and how does this month compare?",The bill records 159 units consumed.
-KESC_0002,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,The estimated cost per unit including tax is 47.93.
-KESC_0002,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?",The estimated cost per unit excluding tax is 40.00.
-KESC_0002,Q9,Have my units consumed gone up or down over the last 3 months?,Taxes are 16.55% of the bill total.
-KESC_0002,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?",Arrears are not available.
-KESC_0002,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?",Month-over-month usage deltas are not available.
-KESC_0002,Q12,"If I consume the same units as last month, what would my bill be roughly?","The Bill Check is Ready. Units (159), charges (6,359.24), taxes (1,261.29), and the current bill (7,620.53) all match; no discrepancies are flagged."
-KESC_0003,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"The bill month is 2026-09, and the provider is KE."
-KESC_0003,Q2,Which month in the last 12 months had the highest units consumed?,"Total charges are 20,988.96 and total taxes are 4,256.81."
-KESC_0003,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?","The current bill amount is 25,245.77."
-KESC_0003,Q4,"If I don't pay on time, what late payment surcharges will be added?","The due date is not available. The amount payable within the due date is 25,246."
-KESC_0003,Q5,Am I consuming more units than in the same month last year?,The amount payable after the due date and the late surcharge difference are not available.
-KESC_0003,Q6,"What are my average monthly units consumed, and how does this month compare?",The bill shows 459 units consumed.
-KESC_0003,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,The estimated cost per unit including tax is 55.00.
-KESC_0003,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?",The estimated cost per unit excluding tax is 45.73.
-KESC_0003,Q9,Have my units consumed gone up or down over the last 3 months?,Taxes account for 16.86% of the bill total.
-KESC_0003,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?",Arrears are not available in the bill data.
-KESC_0003,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?",No month-over-month usage deltas are available.
-KESC_0003,Q12,"If I consume the same units as last month, what would my bill be roughly?","The units (459), charges (20,988.96), taxes (4,256.81), and current bill (25,245.77) all match in the Bill Check; no mismatch is flagged."
-KESC_0005,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,The bill is for 2026-04 from provider KE.
-KESC_0005,Q2,Which month in the last 12 months had the highest units consumed?,"Total charges are 14,481.33 and total taxes are 2,815.17."
-KESC_0005,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?","The current bill amount is 17,296.50."
-KESC_0005,Q4,"If I don't pay on time, what late payment surcharges will be added?","The due date is not available. The amount payable within the due date is 17,297."
-KESC_0005,Q5,Am I consuming more units than in the same month last year?,The amount payable after the due date and the late surcharge difference are not available.
-KESC_0005,Q6,"What are my average monthly units consumed, and how does this month compare?",The bill records 238 units consumed.
-KESC_0005,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,The estimated cost per unit including tax is 72.67.
-KESC_0005,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?",The estimated cost per unit excluding tax is 60.85.
-KESC_0005,Q9,Have my units consumed gone up or down over the last 3 months?,Taxes are 16.28% of the bill total.
-KESC_0005,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?",Arrears are not available in the bill data.
-KESC_0005,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?",Month-over-month usage deltas are not available.
-KESC_0005,Q12,"If I consume the same units as last month, what would my bill be roughly?","The units, charges, taxes, and current bill checks all match within the allowed tolerance. The Bill Check is Ready, and no mismatch is flagged for review."
-KESC_0006,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"The bill is for 2026-09, and the provider is KE."
-KESC_0006,Q2,Which month in the last 12 months had the highest units consumed?,"Total charges are 16,602.75 and total taxes are 3,361.12."
-KESC_0006,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?","The current bill is 19,963.87."
-KESC_0006,Q4,"If I don't pay on time, what late payment surcharges will be added?","The due date is not available. The amount payable within the due date is 19,964."
-KESC_0006,Q5,Am I consuming more units than in the same month last year?,The amount payable after the due date and the late surcharge difference are not available.
-KESC_0006,Q6,"What are my average monthly units consumed, and how does this month compare?",The bill shows 371 units consumed.
-KESC_0006,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,The estimated cost per unit including tax is 53.81.
-KESC_0006,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?",The estimated cost per unit excluding tax is 44.75.
-KESC_0006,Q9,Have my units consumed gone up or down over the last 3 months?,Taxes are 16.84% of the bill total.
-KESC_0006,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?",Arrears are not available in the bill data.
-KESC_0006,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?",No month-over-month usage deltas are available.
-KESC_0006,Q12,"If I consume the same units as last month, what would my bill be roughly?","Bill Check is Ready. Units (371), charges (16,602.75), taxes (3,361.12), and current bill (19,963.87) all match; no mismatches are flagged."
-LESCO_0001,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,The bill is for September 2026 from LESCO.
-LESCO_0001,Q2,Which month in the last 12 months had the highest units consumed?,"Total charges are 6,782 and total taxes are 1,314."
-LESCO_0001,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?","The current bill is 8,096."
-LESCO_0001,Q4,"If I don't pay on time, what late payment surcharges will be added?","The due date is not available. The amount payable within the due date is 8,567."
-LESCO_0001,Q5,Am I consuming more units than in the same month last year?,"The amount payable after the due date is 9,245. The late surcharge difference is 678."
-LESCO_0001,Q6,"What are my average monthly units consumed, and how does this month compare?",You consumed 188 units.
-LESCO_0001,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,The estimated cost per unit including tax is 43.06.
-LESCO_0001,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?",The estimated cost per unit excluding tax is 36.07.
-LESCO_0001,Q9,Have my units consumed gone up or down over the last 3 months?,Taxes are 16.23% of the bill total.
-LESCO_0001,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?",Arrears are not available in the bill data.
-LESCO_0001,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?",Month-over-month usage deltas are not available.
-LESCO_0001,Q12,"If I consume the same units as last month, what would my bill be roughly?","The Bill Check is Ready. Units (188), charges (6,782), taxes (1,314), and current bill (8,096) all match; no mismatches are reported. Other figures are not listed as checked."
-LESCO_0002,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,The bill is from LESCO for 2026-09.
-LESCO_0002,Q2,Which month in the last 12 months had the highest units consumed?,"Total charges are 19,733 and total taxes are 3,833."
-LESCO_0002,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?","The current bill is 23,566."
-LESCO_0002,Q4,"If I don't pay on time, what late payment surcharges will be added?","The due date is not available. The amount payable within the due date is 24,372."
-LESCO_0002,Q5,Am I consuming more units than in the same month last year?,"The amount payable after the due date is 26,345; the late surcharge difference is 1,973."
-LESCO_0002,Q6,"What are my average monthly units consumed, and how does this month compare?",The bill records 417 units consumed.
-LESCO_0002,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,The estimated cost per unit including tax is 56.51.
-LESCO_0002,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?",The estimated cost per unit excluding tax is 47.32.
-LESCO_0002,Q9,Have my units consumed gone up or down over the last 3 months?,Tax is 16.26% of the bill total.
-LESCO_0002,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?",Arrears are not available in the bill data.
-LESCO_0002,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?",No month-over-month usage deltas are available.
-LESCO_0002,Q12,"If I consume the same units as last month, what would my bill be roughly?","The units (417), charges (19,733), taxes (3,833), and current bill (23,566) all match the Bill Check. No mismatch is flagged."
-LESCO_0008,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,The bill is for April 2026 from LESCO.
-LESCO_0008,Q2,Which month in the last 12 months had the highest units consumed?,"Total charges are 1,601.56 and total taxes are 308.44."
-LESCO_0008,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?","The current bill is 1,910."
-LESCO_0008,Q4,"If I don't pay on time, what late payment surcharges will be added?","The due date is not available. The amount payable within the due date is 1,910."
-LESCO_0008,Q5,Am I consuming more units than in the same month last year?,"The amount payable after the due date is 2,051. The late surcharge difference is 141."
-LESCO_0008,Q6,"What are my average monthly units consumed, and how does this month compare?",The bill records 89 units consumed.
-LESCO_0008,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,The estimated cost per unit including tax is 21.46.
-LESCO_0008,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?",The estimated cost per unit excluding tax is 18.00.
-LESCO_0008,Q9,Have my units consumed gone up or down over the last 3 months?,Taxes are 16.15% of the bill total.
-LESCO_0008,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?",Arrears are not available in the bill data.
-LESCO_0008,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?",No month-over-month usage deltas are available.
-LESCO_0008,Q12,"If I consume the same units as last month, what would my bill be roughly?","The units (89), charges (1,601.56), taxes (308.44), and current bill (1,910) all match the Bill Check. No mismatch is flagged; arrears and due-date details are not available for checking."
+IESCO_0002,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"This appears to be a standard connection. Evidence: No net-metering, solar, export/import, or standard-connection indicator is printed on the bill.."
+IESCO_0002,Q2,Which month in the last 12 months had the highest units consumed?,October 2025 had the highest consumption: 655 units.
+IESCO_0002,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?",The printed FPA/FCA amount is 370.76 PKR.
+IESCO_0002,Q4,"If I don't pay on time, what late payment surcharges will be added?",The due date is 2026-08-24. The amount payable by the due date is 69897 PKR. The amount payable after the due date is 72878 PKR. The late-payment surcharge difference is 2981 PKR.
+IESCO_0002,Q5,Am I consuming more units than in the same month last year?,Usage for August 2025 is not available in the printed 12-month history.
+IESCO_0002,Q6,"What are my average monthly units consumed, and how does this month compare?",The 12-month average is 344 units per month. This month is 332.49 units above the average.
+IESCO_0002,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,Summer (June-August) usage is 1308 units and winter (December-February) usage is 823 units. Summer is 485 units more than winter.
+IESCO_0002,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?","The 12-month history shows 12 printed payment entries, and none is marked unpaid."
+IESCO_0002,Q9,Have my units consumed gone up or down over the last 3 months?,"Units have gone down over the last 3 months (June 2026 412 units, July 2026 525 units, August 2026 371 units), a change of -41 units."
+IESCO_0002,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?","Using the linear trend in the last 12 months (or all available months if fewer), the next-month estimate is 302.82 units."
+IESCO_0002,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?","Set aside 28679.67 PKR per month (about 344156.04 PKR per year), based on the printed 12-month bill amounts."
+IESCO_0002,Q12,"If I consume the same units as last month, what would my bill be roughly?","If you consume 371 units like last month, the rough bill estimate is 21017.06 PKR, based on the current bill's unit cost."
+IESCO_0003,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"This appears to be a standard connection. Evidence: No net-metering, solar, export/import, or standard-connection indicator is printed on the bill.."
+IESCO_0003,Q2,Which month in the last 12 months had the highest units consumed?,September 2025 had the highest consumption: 75 units.
+IESCO_0003,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?",The printed FPA/FCA amount is 172 PKR.
+IESCO_0003,Q4,"If I don't pay on time, what late payment surcharges will be added?",The due date is 2026-10-12. The amount payable by the due date is 1649 PKR. The amount payable after the due date is 1773 PKR. The late-payment surcharge difference is 124 PKR.
+IESCO_0003,Q5,Am I consuming more units than in the same month last year?,This month is 17.24 units lower than September 2025 (75 units) (22.99% change); this month is 57.76 units.
+IESCO_0003,Q6,"What are my average monthly units consumed, and how does this month compare?",The 12-month average is 40.83 units per month. This month is 16.93 units above the average.
+IESCO_0003,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,Summer (June-August) usage is 167 units and winter (December-February) usage is 117 units. Summer is 50 units more than winter.
+IESCO_0003,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?","The 12-month history shows 12 printed payment entries, and none is marked unpaid."
+IESCO_0003,Q9,Have my units consumed gone up or down over the last 3 months?,"Units have gone up over the last 3 months (June 2026 48 units, July 2026 70 units, August 2026 49 units), a change of 1 units."
+IESCO_0003,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?","Using the linear trend in the last 12 months (or all available months if fewer), the next-month estimate is 38.02 units."
+IESCO_0003,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?","Set aside 891.5 PKR per month (about 10698 PKR per year), based on the printed 12-month bill amounts."
+IESCO_0003,Q12,"If I consume the same units as last month, what would my bill be roughly?","If you consume 49 units like last month, the rough bill estimate is 1253 PKR, based on the current bill's unit cost."
+IESCO_0005,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"This appears to be a standard connection. Evidence: No net-metering, solar, export/import, or standard-connection indicator is printed on the bill.."
+IESCO_0005,Q2,Which month in the last 12 months had the highest units consumed?,August 2026 had the highest consumption: 246 units.
+IESCO_0005,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?",The printed FPA/FCA amount is 599 PKR.
+IESCO_0005,Q4,"If I don't pay on time, what late payment surcharges will be added?",The due date is 2026-09-24. The amount payable by the due date is 8603 PKR. The amount payable after the due date is 9274 PKR. The late-payment surcharge difference is 671 PKR.
+IESCO_0005,Q5,Am I consuming more units than in the same month last year?,This month is 4.66 units higher than September 2025 (172 units) (2.71% change); this month is 176.66 units.
+IESCO_0005,Q6,"What are my average monthly units consumed, and how does this month compare?",The 12-month average is 156.92 units per month. This month is 19.74 units above the average.
+IESCO_0005,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,Summer (June-August) usage is 677 units and winter (December-February) usage is 400 units. Summer is 277 units more than winter.
+IESCO_0005,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?","The 12-month history shows 12 printed payment entries, and none is marked unpaid."
+IESCO_0005,Q9,Have my units consumed gone up or down over the last 3 months?,"Units have gone up over the last 3 months (June 2026 188 units, July 2026 243 units, August 2026 246 units), a change of 58 units."
+IESCO_0005,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?","Using the linear trend in the last 12 months (or all available months if fewer), the next-month estimate is 205.21 units."
+IESCO_0005,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?","Set aside 4352.5 PKR per month (about 52230 PKR per year), based on the printed 12-month bill amounts."
+IESCO_0005,Q12,"If I consume the same units as last month, what would my bill be roughly?","If you consume 246 units like last month, the rough bill estimate is 11145.61 PKR, based on the current bill's unit cost."
+KESC_0002,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"This appears to be a standard connection. Evidence: No net-metering, solar, export/import, or standard-connection indicator is printed on the bill.."
+KESC_0002,Q2,Which month in the last 12 months had the highest units consumed?,July 2026 had the highest consumption: 298 units.
+KESC_0002,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?",The printed FPA/FCA amount is 613.31 PKR for July 2026.
+KESC_0002,Q4,"If I don't pay on time, what late payment surcharges will be added?",The due date is 2026-09-22. The amount payable by the due date is 7621 PKR. The amount payable after the due date is 8257 PKR. The late-payment surcharge difference is 636 PKR.
+KESC_0002,Q5,Am I consuming more units than in the same month last year?,This month is 17 units lower than September 2025 (176 units) (9.66% change); this month is 159 units.
+KESC_0002,Q6,"What are my average monthly units consumed, and how does this month compare?",The 12-month average is 171.85 units per month. This month is 12.85 units below the average.
+KESC_0002,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,Summer (June-August) usage is 794 units and winter (December-February) usage is 308 units. Summer is 486 units more than winter.
+KESC_0002,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?","The 12-month history shows 3 printed payment entries, and none is marked unpaid."
+KESC_0002,Q9,Have my units consumed gone up or down over the last 3 months?,"Units have gone down over the last 3 months (July 2026 298 units, August 2026 235 units, September 2026 159 units), a change of -139 units."
+KESC_0002,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?","Using the linear trend in the last 12 months (or all available months if fewer), the next-month estimate is 230.73 units."
+KESC_0002,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?","Set aside 12550.8 PKR per month (about 150609.6 PKR per year), estimate based on the 3 available bill amount months."
+KESC_0002,Q12,"If I consume the same units as last month, what would my bill be roughly?","If you consume 159 units like last month, the rough bill estimate is 7620.53 PKR, based on the current bill's unit cost."
+KESC_0003,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"This appears to be a standard connection. Evidence: No net-metering, solar, export/import, or standard-connection indicator is printed on the bill.."
+KESC_0003,Q2,Which month in the last 12 months had the highest units consumed?,July 2026 had the highest consumption: 622 units.
+KESC_0003,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?",The printed FPA/FCA amount is 1280.14 PKR for July 2026.
+KESC_0003,Q4,"If I don't pay on time, what late payment surcharges will be added?",The due date is 2026-09-24. The amount payable by the due date is 25246 PKR. The amount payable after the due date is 27345 PKR. The late-payment surcharge difference is 2099 PKR.
+KESC_0003,Q5,Am I consuming more units than in the same month last year?,This month is 85 units higher than September 2025 (374 units) (22.73% change); this month is 459 units.
+KESC_0003,Q6,"What are my average monthly units consumed, and how does this month compare?",The 12-month average is 346.62 units per month. This month is 112.38 units above the average.
+KESC_0003,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,Summer (June-August) usage is 1484 units and winter (December-February) usage is 471 units. Summer is 1013 units more than winter.
+KESC_0003,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?","The 12-month history shows 3 printed payment entries, and none is marked unpaid."
+KESC_0003,Q9,Have my units consumed gone up or down over the last 3 months?,"Units have gone down over the last 3 months (July 2026 622 units, August 2026 576 units, September 2026 459 units), a change of -163 units."
+KESC_0003,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?","Using the linear trend in the last 12 months (or all available months if fewer), the next-month estimate is 538.92 units."
+KESC_0003,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?","Set aside 32032 PKR per month (about 384384 PKR per year), estimate based on the 3 available bill amount months."
+KESC_0003,Q12,"If I consume the same units as last month, what would my bill be roughly?","If you consume 459 units like last month, the rough bill estimate is 25245.77 PKR, based on the current bill's unit cost."
+KESC_0005,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"This appears to be a standard connection. Evidence: No net-metering, solar, export/import, or standard-connection indicator is printed on the bill.."
+KESC_0005,Q2,Which month in the last 12 months had the highest units consumed?,July 2025 had the highest consumption: 908 units.
+KESC_0005,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?",The printed FPA/FCA amount is 204 PKR for February 2026.
+KESC_0005,Q4,"If I don't pay on time, what late payment surcharges will be added?",The due date is 2026-04-20. The amount payable by the due date is 17297 PKR. The amount payable after the due date is 18745 PKR. The late-payment surcharge difference is 1448 PKR.
+KESC_0005,Q5,Am I consuming more units than in the same month last year?,This month is 24 units higher than April 2025 (214 units) (11.21% change); this month is 238 units.
+KESC_0005,Q6,"What are my average monthly units consumed, and how does this month compare?",The 12-month average is 308.92 units per month. This month is 70.92 units below the average.
+KESC_0005,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,Summer (June-August) usage is 1610 units and winter (December-February) usage is 637 units. Summer is 973 units more than winter.
+KESC_0005,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?","The 12-month history shows 3 printed payment entries, and none is marked unpaid."
+KESC_0005,Q9,Have my units consumed gone up or down over the last 3 months?,"Units have gone up over the last 3 months (February 2026 204 units, March 2026 214 units, April 2026 286 units), a change of 82 units."
+KESC_0005,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?","Using the linear trend in the last 12 months (or all available months if fewer), the next-month estimate is 157.06 units."
+KESC_0005,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?","Set aside 11496.75 PKR per month (about 137961 PKR per year), estimate based on the 3 available bill amount months."
+KESC_0005,Q12,"If I consume the same units as last month, what would my bill be roughly?","If you consume 286 units like last month, the rough bill estimate is 20784.87 PKR, based on the current bill's unit cost."
+KESC_0006,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"This appears to be a standard connection. Evidence: No net-metering, solar, export/import, or standard-connection indicator is printed on the bill.."
+KESC_0006,Q2,Which month in the last 12 months had the highest units consumed?,June 2026 had the highest consumption: 838 units.
+KESC_0006,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?",The printed FPA/FCA amount is 1294.54 PKR for July 2026.
+KESC_0006,Q4,"If I don't pay on time, what late payment surcharges will be added?",The due date is 2026-09-22. The amount payable by the due date is 19964 PKR. The amount payable after the due date is 21624 PKR. The late-payment surcharge difference is 1660 PKR.
+KESC_0006,Q5,Am I consuming more units than in the same month last year?,This month is 27 units higher than September 2025 (344 units) (7.85% change); this month is 371 units.
+KESC_0006,Q6,"What are my average monthly units consumed, and how does this month compare?",The 12-month average is 414 units per month. This month is 43 units below the average.
+KESC_0006,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,Summer (June-August) usage is 2163 units and winter (December-February) usage is 502 units. Summer is 1661 units more than winter.
+KESC_0006,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?","The 12-month history shows 3 printed payment entries, and none is marked unpaid."
+KESC_0006,Q9,Have my units consumed gone up or down over the last 3 months?,"Units have gone down over the last 3 months (July 2026 696 units, August 2026 629 units, September 2026 371 units), a change of -325 units."
+KESC_0006,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?","Using the linear trend in the last 12 months (or all available months if fewer), the next-month estimate is 685.97 units."
+KESC_0006,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?","Set aside 40050.62 PKR per month (about 480607.44 PKR per year), estimate based on the 3 available bill amount months."
+KESC_0006,Q12,"If I consume the same units as last month, what would my bill be roughly?","If you consume 371 units like last month, the rough bill estimate is 19963.87 PKR, based on the current bill's unit cost."
+LESCO_0001,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"This appears to be a standard connection. Evidence: No net-metering, solar, export/import, or standard-connection indicator is printed on the bill.."
+LESCO_0001,Q2,Which month in the last 12 months had the highest units consumed?,March 2026 had the highest consumption: 201 units.
+LESCO_0001,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?",The printed FPA/FCA amount is 471 PKR for July 2026.
+LESCO_0001,Q4,"If I don't pay on time, what late payment surcharges will be added?",The due date is 2026-09-28. The amount payable by the due date is 8567 PKR. The amount payable after the due date is 9245 PKR. The late-payment surcharge difference is 678 PKR.
+LESCO_0001,Q5,Am I consuming more units than in the same month last year?,This month is 9 units higher than September 2025 (179 units) (5.03% change); this month is 188 units.
+LESCO_0001,Q6,"What are my average monthly units consumed, and how does this month compare?",The 12-month average is 185.67 units per month. This month is 2.33 units above the average.
+LESCO_0001,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,Summer (June-August) usage is 555 units and winter (December-February) usage is 553 units. Summer is 2 units more than winter.
+LESCO_0001,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?","The 12-month history shows 12 printed payment entries, and none is marked unpaid."
+LESCO_0001,Q9,Have my units consumed gone up or down over the last 3 months?,"Units have gone up over the last 3 months (June 2026 179 units, July 2026 191 units, August 2026 185 units), a change of 6 units."
+LESCO_0001,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?","Using the linear trend in the last 12 months (or all available months if fewer), the next-month estimate is 184.67 units."
+LESCO_0001,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?","Set aside 5510 PKR per month (about 66120 PKR per year), based on the printed 12-month bill amounts."
+LESCO_0001,Q12,"If I consume the same units as last month, what would my bill be roughly?","If you consume 185 units like last month, the rough bill estimate is 7966.81 PKR, based on the current bill's unit cost."
+LESCO_0002,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"This appears to be a standard connection. Evidence: No net-metering, solar, export/import, or standard-connection indicator is printed on the bill.."
+LESCO_0002,Q2,Which month in the last 12 months had the highest units consumed?,October 2025 had the highest consumption: 829 units.
+LESCO_0002,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?",The printed FPA/FCA amount is 806 PKR for July 2026.
+LESCO_0002,Q4,"If I don't pay on time, what late payment surcharges will be added?",The due date is 2026-09-28. The amount payable by the due date is 24372 PKR. The amount payable after the due date is 26345 PKR. The late-payment surcharge difference is 1973 PKR.
+LESCO_0002,Q5,Am I consuming more units than in the same month last year?,This month is 387 units higher than September 2025 (30 units) (1290% change); this month is 417 units.
+LESCO_0002,Q6,"What are my average monthly units consumed, and how does this month compare?",The 12-month average is 232.92 units per month. This month is 184.08 units above the average.
+LESCO_0002,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,Summer (June-August) usage is 998 units and winter (December-February) usage is 292 units. Summer is 706 units more than winter.
+LESCO_0002,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?","The 12-month history shows 12 printed payment entries, and none is marked unpaid."
+LESCO_0002,Q9,Have my units consumed gone up or down over the last 3 months?,"Units have gone up over the last 3 months (June 2026 245 units, July 2026 327 units, August 2026 426 units), a change of 181 units."
+LESCO_0002,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?","Using the linear trend in the last 12 months (or all available months if fewer), the next-month estimate is 241.35 units."
+LESCO_0002,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?","Set aside 12006.75 PKR per month (about 144081 PKR per year), based on the printed 12-month bill amounts."
+LESCO_0002,Q12,"If I consume the same units as last month, what would my bill be roughly?","If you consume 426 units like last month, the rough bill estimate is 24074.62 PKR, based on the current bill's unit cost."
+LESCO_0008,Q1,Is this a net-metered (solar) connection or a standard connection? How did you tell?,"This appears to be a standard connection. Evidence: No net-metering, solar, export/import, or standard-connection indicator is printed on the bill.."
+LESCO_0008,Q2,Which month in the last 12 months had the highest units consumed?,June 2025 had the highest consumption: 194 units.
+LESCO_0008,Q3,"How much fuel adjustment am I being charged (shown as FPA or FCA on the bill), and for which month?",The printed FPA/FCA amount is 231.5 PKR for February 2026.
+LESCO_0008,Q4,"If I don't pay on time, what late payment surcharges will be added?",The due date is 2026-04-29. The amount payable by the due date is 1910 PKR. The amount payable after the due date is 2051 PKR. The late-payment surcharge difference is 141 PKR.
+LESCO_0008,Q5,Am I consuming more units than in the same month last year?,This month is 14 units lower than April 2025 (103 units) (13.59% change); this month is 89 units.
+LESCO_0008,Q6,"What are my average monthly units consumed, and how does this month compare?",The 12-month average is 145.17 units per month. This month is 56.17 units below the average.
+LESCO_0008,Q7,How many more units do I consume in summer (June-August) than in winter (December-February)?,Summer (June-August) usage is 552 units and winter (December-February) usage is 427 units. Summer is 125 units more than winter.
+LESCO_0008,Q8,"Looking at the payments for the 12 months shown on the bill, have I been paying every bill?","The 12-month history shows 12 printed payment entries, and none is marked unpaid."
+LESCO_0008,Q9,Have my units consumed gone up or down over the last 3 months?,"Units have gone down over the last 3 months (January 2026 168 units, February 2026 136 units, March 2026 139 units), a change of -29 units."
+LESCO_0008,Q10,"Based on the 12 months trend, how many units should I expect to consume next month?","Using the linear trend in the last 12 months (or all available months if fewer), the next-month estimate is 127.21 units."
+LESCO_0008,Q11,"If I wanted to spread my electricity cost evenly across the year, how much should I set aside each month?","Set aside 1891.67 PKR per month (about 22700.04 PKR per year), based on the printed 12-month bill amounts."
+LESCO_0008,Q12,"If I consume the same units as last month, what would my bill be roughly?","If you consume 139 units like last month, the rough bill estimate is 2983.03 PKR, based on the current bill's unit cost."

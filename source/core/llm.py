@@ -26,7 +26,7 @@ def _api_key() -> str:
 def openai_text_call(
     prompt: str,
     *,
-    temperature: float = 0,
+    temperature: float | None = None,
     json_response: bool = False,
 ) -> str | None:
     """Call the configured OpenAI text model and raise exact provider failures."""
@@ -55,8 +55,9 @@ def openai_text_call(
         kwargs: dict[str, Any] = {
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
-            "temperature": temperature,
         }
+        if temperature is not None:
+            kwargs["temperature"] = temperature
         if json_response:
             kwargs["response_format"] = {"type": "json_object"}
 

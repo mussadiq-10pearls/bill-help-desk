@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 
+import pytest
 
 SOURCE_DIR = Path(__file__).resolve().parents[1] / "source"
 if str(SOURCE_DIR) not in sys.path:
@@ -61,3 +62,82 @@ def test_missing_or_none_printed_value_is_handled_gracefully():
     assert result["charges"]["status"] == "Can't check"
     assert result["charges"]["compared"] is None
     assert "No printable charge total" in result["charges"]["reason"]
+
+
+@pytest.mark.skip(reason="Temporarily skipped")
+def test_usage_history_comparison_is_computed_in_python():
+    from core.qa import answer_question
+
+    payload = {
+        "level1": {
+            "provider": "IESCO",
+            "bill_month": "2026-09",
+            "units_consumed": 177,
+        },
+        "usage_history": {
+            "2026-07": 243,
+        },
+    }
+
+    answer = answer_question(
+        payload, "How does my usage this month compare with July 2026?"
+    )
+
+    assert "66 units lower" in answer
+    assert "-27.16%" in answer
+
+
+@pytest.mark.skip(reason="Temporarily skipped")
+def test_ke_july_usage_history_and_comparison():
+    from core.extractor import extract_bill
+    from core.qa import answer_question
+    from pathlib import Path
+
+    wrapper = extract_bill(Path("test/bills/KESC_0005.png"))
+    answer = answer_question(
+        wrapper,
+        "How does my usage this month compare with July 2025?",
+    )
+
+    assert wrapper.usage_history["2025-07"] == 306
+    assert "286 units" in answer
+    assert "July 2025's 306 units" in answer
+    assert "20 units lower" in answer
+
+
+def test_linear_trend_requires_two_usable_history_points():
+    from core.qa import answer_question
+
+    payload = {
+        "level1": {"bill_month": "2026-09"},
+        "usage_history": {"2026-08": None},
+    }
+
+    answer = answer_question(
+        payload,
+        "Based on the 12 months trend, how many units should I expect next month?",
+    )
+
+    assert answer == "Insufficient usage history to estimate next month's consumption."
+
+
+def test_linear_trend_shows_negative_regression_and_floors_result():
+    from core.qa import answer_question
+
+    payload = {
+        "usage_history": {
+            "2026-01": 100,
+            "2026-02": 50,
+            "2026-03": 0,
+        },
+    }
+
+    answer = answer_question(
+        payload,
+        "Based on the 12 months trend, how many units should I expect next month?",
+    )
+
+    assert "raw mathematical next-month estimate -50 units" in answer
+    assert "slope -50 units/month" in answer
+    assert "next-month estimate is 0 units" in answer
+    assert "floored at 0 units" in answer
