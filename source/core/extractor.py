@@ -1635,6 +1635,44 @@ OCR text:
         return None
 
 
+def extract_bill_from_ocr(
+    text: str,
+    filename: str,
+    image_hash: str,
+    merged_lines: list[OCRLine] | None = None,
+    raw_lines: list[OCRLine] | None = None,
+) -> ExtractionWrapper:
+    """Run LLM/local parsing for already-completed OCR text and persist the result."""
+    result = _extract_with_llm(text, filename)
+    if result is not None:
+        if result.level1.due_date is None:
+            fallback = parse_ocr_text(text, filename)
+            if fallback.level1.due_date is not None:
+                result.level1.due_date = fallback.level1.due_date
+    else:
+        result = parse_ocr_text(text, filename)
+
+    parsed_usage_history = _extract_usage_history_from_ocr(
+        merged_lines or [],
+        raw_lines or [],
+        filename,
+    )
+    if len(parsed_usage_history) > len(result.usage_history):
+        history = [
+            HistoryEntry(month=month, units=units)
+            for month, units in sorted(parsed_usage_history.items())
+        ]
+        result = result.model_copy(
+            update={
+                "history": history,
+                "usage_history": parsed_usage_history,
+            }
+        )
+
+    save_cached_result(image_hash, result)
+    return result
+
+
 def extract_bill(
     image_path: str | Path | bytes | bytearray | memoryview,
 ) -> ExtractionWrapper:
