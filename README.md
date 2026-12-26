@@ -21,6 +21,10 @@ When both API key variables are absent, the app uses local OCR, cached JSON file
 
 From the project root, run:
 
+Before running the script, copy [source/.env.example](source/.env.example) to `source/.env` and add your OpenAI API key:
+
+Open `source/.env` and set `OPENAI_API_KEY` to your API key before starting the app.
+
 ```bash
 python start.py
 ```

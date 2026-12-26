@@ -918,9 +918,9 @@ def main() -> None:
         or os.getenv("API_KEY", "").strip()
     )
     if not api_key:
-        st.sidebar.caption(
-            "Offline preview mode is active. No API key is configured, so "
-            "cached bill results and bill-grounded local answers are used."
+        st.sidebar.markdown(
+            ":red[**Offline preview mode is active. No API key is configured, so "
+            "cached bill results and bill-grounded local answers are used.**]"
         )
 
     with st.sidebar:

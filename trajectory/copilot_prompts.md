@@ -23,12 +23,12 @@ For THIS turn, execute Phase 1 (Project Scaffold) only:
 
 After finishing, list the files created and stop so I can review before Phase 2.
 
-## Phase 2:
+## Phase 2: Extraction Module
 Read #SPEC.md and #BUILD_PLAN.md. Execute Phase 2 ONLY: implement `source/core/extractor.py` (with any small helper updates needed in `core/schemas.py` or `core/ocr.py`).
 
 Do not touch `app.py`, `run_batch.py`, `checks.py`, or `qa.py`. Make sure missing `API_KEY` falls back cleanly to `.cache/` or local OCR. Stop after explaining how to test it on a sample bill.
 
-## Phase 3:
+## Phase 3: Bill Checks & Q&A
 Read #SPEC.md and #BUILD_PLAN.md. Execute Phase 3 ONLY: implement `source/core/checks.py` and `source/core/qa.py`.
 
 Requirements:
@@ -37,7 +37,7 @@ Requirements:
 
 Do not touch `app.py`, `run_batch.py`, `csv_io.py`, or `validate_submission.py`. Stop after explaining how to test both modules on a sample bill.
 
-## Phase 4:
+## Phase 4: CSV Pipeline & Validation
 Read #SPEC.md and #BUILD_PLAN.md. Execute Phase 4 ONLY: implement `source/core/csv_io.py`, `source/run_batch.py`, and `source/validate_submission.py`.
 
 Requirements:
@@ -47,7 +47,7 @@ Requirements:
 
 Do not touch `app.py`. Stop after explaining how to run `run_batch.py` and `validate_submission.py`.
 
-## Phase 5:
+## Phase 5: Streamlit Dashboard
 Read #SPEC.md and #BUILD_PLAN.md. Execute Phase 5 ONLY: implement `source/app.py`.
 
 Requirements:
@@ -209,7 +209,7 @@ File "C:\Users\mussadiq.chhipa\AppData\Local\Programs\Python\Python313\Lib\site-
     ...<2 lines>...
     )
 
-### 11
+### 11.
 In `source/app.py`, when no row is selected in the Cases table, the section below it (KPI cards, Original bill preview, and the report tabs) is still visible because the app falls back to the first row by default.
 
 Please update `source/app.py`:
@@ -220,7 +220,7 @@ Please update `source/app.py`:
 
 Stop after listing the change made.
 
-### 10.
+### 12.
 In `source/core/qa.py`, the AI assistant currently answers off-topic questions (e.g., "write me python code that add 2+2") wrapped inside the customer reply template.
 
 Please tighten the system prompt in `source/core/qa.py`:
@@ -231,7 +231,7 @@ Please tighten the system prompt in `source/core/qa.py`:
 
 Test it against "write me python code that add 2+2" and "why is my bill too high?" and print both responses.
 
-### 11.
+### 13.
 Inspect the current codebase (`source/app.py`, `source/run_batch.py`, `source/validate_submission.py`, and all modules inside `source/core/`), then add a clean Mermaid architecture diagram to the root `README.md` under `## Architecture / Design Decisions`.
 
 Requirements:
@@ -246,3 +246,12 @@ Requirements:
 4. Do NOT modify any Python files, CSV files, or other sections of `README.md`.
 
 When finished, summarize the exact flow you verified from the code.
+
+### 14.
+In `source/app.py`, update the offline preview mode message in the sidebar so the text is displayed in **red and bold**:
+
+```python
+st.sidebar.caption(
+    "Offline preview mode is active. No API key is configured, so "
+    "cached bill results and bill-grounded local answers are used."
+)
