@@ -1091,146 +1091,53 @@ def _render_usage_chart(
     loaded_cases: list[tuple[str, ExtractionWrapper]],
     selected_name: str,
 ) -> None:
-    history = wrapper.history
-    if history:
-        chart_data = pd.DataFrame(
-            [
-                {"Month": entry.month, "Units": float(entry.units)}
-                for entry in sorted(history, key=lambda item: item.month)
-            ]
-        )
-        chart = (
-            alt.Chart(chart_data)
-            .mark_area(
-                line={"color": "#38BDF8", "strokeWidth": 2.5},
-                color=alt.Gradient(
-                    gradient="linear",
-                    stops=[
-                        alt.GradientStop(color="#38BDF8", offset=0, opacity=0.45),
-                        alt.GradientStop(color="#38BDF8", offset=1, opacity=0.03),
-                    ],
-                    x1=1,
-                    x2=1,
-                    y1=1,
-                    y2=0,
-                ),
-            )
-            .encode(
-                x=alt.X(
-                    "Month:N",
-                    title=None,
-                    axis=alt.Axis(labelColor="#94A3B8", gridColor="#334155"),
-                ),
-                y=alt.Y(
-                    "Units:Q",
-                    title="Units",
-                    axis=alt.Axis(labelColor="#94A3B8", gridColor="#334155"),
-                ),
-                tooltip=["Month:N", alt.Tooltip("Units:Q", format=",")],
-            )
-            .properties(height=260)
-            .configure_view(stroke=None)
-            .configure(background="transparent")
-        )
-        st.altair_chart(chart, use_container_width=True)
-        st.dataframe(
-            [
-                {"Month": month, "Units": _display_number(units)}
-                for month, units in chart_data.to_dict("records")
-            ],
-            hide_index=True,
-            use_container_width=True,
-        )
-        return
+    usage_by_month: dict[str, float] = {}
+    for month, units in wrapper.usage_history.items():
+        if isinstance(month, str) and units is not None:
+            try:
+                usage_by_month[month] = float(units)
+            except (TypeError, ValueError):
+                pass
+    for entry in wrapper.history:
+        if entry.month and entry.units is not None:
+            usage_by_month[entry.month] = float(entry.units)
 
-    level1 = _level1(wrapper)
-    breakdown = pd.DataFrame(
-        [
-            {"Category": "Charges", "Amount": float(level1.get("total_charges") or 0)},
-            {"Category": "Taxes", "Amount": float(level1.get("total_taxes") or 0)},
-            {"Category": "Arrears", "Amount": float(level1.get("arrears") or 0)},
-        ]
+    usage_rows = [
+        {"Month": month, "Units": units}
+        for month, units in sorted(usage_by_month.items())
+        if month.strip() and units >= 0
+    ]
+    usage_data = pd.DataFrame(usage_rows, columns=["Month", "Units"])
+    usage_encoding = alt.Chart(usage_data).encode(
+        x=alt.X(
+            "Month:N",
+            title="Month",
+            sort=sorted(usage_by_month),
+            axis=alt.Axis(labelAngle=-35, labelColor="#94A3B8"),
+        ),
+        y=alt.Y(
+            "Units:Q",
+            title="Units Used",
+            axis=alt.Axis(labelColor="#94A3B8", gridColor="#334155"),
+        ),
+        tooltip=[
+            alt.Tooltip("Month:N"),
+            alt.Tooltip("Units:Q"),
+        ],
     )
-    comparison_rows = []
-    for name, case_wrapper in loaded_cases:
-        case_level1 = _level1(case_wrapper)
-        comparison_rows.append(
-            {
-                "File": name,
-                "Bill month": case_level1.get("bill_month") or "Unknown",
-                "Units": float(case_level1.get("units_consumed") or 0),
-                "Current bill": float(case_level1.get("current_bill") or 0),
-                "Selected": "Selected" if name == selected_name else "Other",
-            }
-        )
-    comparison = pd.DataFrame(comparison_rows)
-
-    chart_one = (
-        alt.Chart(breakdown)
-        .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6)
-        .encode(
-            x=alt.X("Category:N", title=None, axis=alt.Axis(labelColor="#94A3B8")),
-            y=alt.Y(
-                "Amount:Q",
-                title="PKR",
-                axis=alt.Axis(labelColor="#94A3B8", gridColor="#334155"),
-            ),
-            color=alt.Color(
-                "Category:N",
-                scale=alt.Scale(
-                    domain=["Charges", "Taxes", "Arrears"],
-                    range=["#38BDF8", "#A78BFA", "#F59E0B"],
-                ),
-                legend=None,
-            ),
-            tooltip=["Category:N", alt.Tooltip("Amount:Q", format=",")],
-        )
-        .properties(height=260)
+    usage_chart = (
+        usage_encoding.mark_line(color="#38BDF8", strokeWidth=2.5)
+        + usage_encoding.mark_point(color="#38BDF8", filled=True, size=55)
+    ).properties(
+        title="Units Used per Month",
+        height=260,
+    )
+    usage_chart = (
+        usage_chart
         .configure_view(stroke=None)
         .configure(background="transparent")
     )
-
-    chart_two = (
-        alt.Chart(comparison)
-        .mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5)
-        .encode(
-            x=alt.X(
-                "Bill month:N",
-                title=None,
-                sort=list(comparison["Bill month"]),
-                axis=alt.Axis(labelAngle=-35, labelColor="#94A3B8"),
-            ),
-            y=alt.Y(
-                "Units:Q",
-                title="Units consumed",
-                axis=alt.Axis(labelColor="#94A3B8", gridColor="#334155"),
-            ),
-            color=alt.Color(
-                "Selected:N",
-                scale=alt.Scale(
-                    domain=["Selected", "Other"], range=["#38BDF8", "#475569"]
-                ),
-                legend=alt.Legend(title=None, orient="top", labelColor="#CBD5E1"),
-            ),
-            tooltip=[
-                "File:N",
-                "Bill month:N",
-                alt.Tooltip("Units:Q", format=","),
-                alt.Tooltip("Current bill:Q", format=",.2f"),
-            ],
-        )
-        .properties(height=260)
-        .configure_view(stroke=None)
-        .configure(background="transparent")
-    )
-
-    chart_col1, chart_col2 = st.columns(2, gap="medium")
-    with chart_col1:
-        st.markdown("**Current bill breakdown**")
-        st.altair_chart(chart_one, use_container_width=True)
-    with chart_col2:
-        st.markdown("**Units across loaded bills**")
-        st.altair_chart(chart_two, use_container_width=True)
+    st.altair_chart(usage_chart, use_container_width=True)
 
 
 def _render_selected_summary_strip(wrapper: ExtractionWrapper) -> None:

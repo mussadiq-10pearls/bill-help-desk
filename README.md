@@ -13,15 +13,6 @@ What's shown (under 3 minutes):
 - Live Q&A and a draft customer reply
 - Generating `level1.csv` and `level2.csv`
 
-<details>
-<summary>View more screenshots (Bill Checks & AI Reply)</summary>
-
-![Bill Helpdesk Assistant](demo/dashboard.png)
-![Bill Checks](demo/bill-checks.png)
-![AI Draft Reply](demo/ai-reply.png)
-
-</details>
-
 The Bill Helpdesk Assistant is a Streamlit application for reviewing Pakistani electricity bills. It uses local `rapidocr-onnxruntime` OCR, pure-Python Bill Checks and metrics, optional OpenAI text Q&A with `gpt-6-luna`, and English-only UI, answers, and draft replies.
 
 When both API key variables are absent, the app uses local OCR, cached JSON files when available, and bill-grounded precomputed answers. OCR and all Bill Checks remain API-key-free.
