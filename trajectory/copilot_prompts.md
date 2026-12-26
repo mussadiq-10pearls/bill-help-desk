@@ -334,3 +334,15 @@ Please inspect the linear trend handler in `source/core/qa.py` and fix it withou
    `"Insufficient usage history to estimate next month's consumption."` (never `0 units`).
 3. If the linear regression mathematically predicts `<= 0` units (sharp downward trend), still show the exact calculation/figures (slope, recent months used) and clearly note it's a rough linear estimate floored at 0 (or explain why the slope is negative).
 4. Re-test on that same bill and print the exact input `(month, units)` list used plus the new response.
+
+### 20.
+Our CI build is failing on a unit test. Please diagnose and fix it with the smallest possible change:
+
+1. Run the test suite locally (matching the CI command) and print the exact failing test name(s), traceback, and assertion mismatch.
+2. Check whether the failure is caused by:
+   - Recent changes in `source/core/extractor.py`, `source/core/qa.py`, or `source/app.py`, OR
+   - An outdated test expectation / missing env var / cache state in CI (e.g., no `OPENAI_API_KEY` or `.cache/`).
+3. Fix the root cause cleanly with the minimal edit needed. Do NOT modify `output/level1.csv`, `output/level2.csv`, or rewrite unrelated files.
+4. Re-run the full unit test suite (and `python -m py_compile` on any edited file) and show me:
+   - The `git diff` of your fix
+   - Confirmation that all tests pass
