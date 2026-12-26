@@ -172,9 +172,17 @@ def _ocr_metadata(
 
 
 @st.cache_resource(show_spinner="Loading bill data...")
-def ensure_bill_cached(bill_id: str, image_path: str | Path) -> ExtractionWrapper:
+def ensure_bill_cached(
+    bill_id: str,
+    image_path: str | Path | bytes | bytearray | memoryview,
+) -> ExtractionWrapper:
     """Ensure a selected bill has a complete, reusable cache entry."""
-    image_path = Path(image_path)
+    if isinstance(image_path, (bytes, bytearray, memoryview)):
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as temp:
+            temp.write(bytes(image_path))
+            image_path = Path(temp.name)
+    else:
+        image_path = Path(image_path)
     image_hash = sha256_image(image_path)
     cached = get_cached_result(image_hash)
     if cached is not None and len(cached.usage_history) >= 10:
@@ -275,14 +283,7 @@ def ensure_bill_cached(bill_id: str, image_path: str | Path) -> ExtractionWrappe
     ):
         return cached
 
-    level1 = _load_level1_from_csv(bill_id)
-    if level1 is not None:
-        if cached is not None:
-            wrapper = cached.model_copy(update={"level1": level1})
-        else:
-            wrapper = ExtractionWrapper(level1=level1)
-    else:
-        wrapper = extract_bill(image_path)
+    wrapper = extract_bill(image_path)
 
     wrapper = _ocr_metadata(image_path, wrapper)
 

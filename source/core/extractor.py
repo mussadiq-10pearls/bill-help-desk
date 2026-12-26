@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable
@@ -15,7 +16,6 @@ from pydantic import ValidationError
 
 from .ocr import OCRError, OCRLine, lines_to_text, ocr_image, ocr_image_raw
 from .schemas import ExtractionWrapper, HistoryEntry, Level1Extraction
-
 
 load_dotenv()
 
@@ -36,11 +36,14 @@ def get_cache_dir() -> Path:
     return path
 
 
-def sha256_image(image_path: str | Path) -> str:
+def sha256_image(image_path: str | Path | bytes | bytearray | memoryview) -> str:
     digest = hashlib.sha256()
-    with Path(image_path).open("rb") as file:
-        for chunk in iter(lambda: file.read(1024 * 1024), b""):
-            digest.update(chunk)
+    if isinstance(image_path, (bytes, bytearray, memoryview)):
+        digest.update(bytes(image_path))
+    else:
+        with Path(image_path).open("rb") as file:
+            for chunk in iter(lambda: file.read(1024 * 1024), b""):
+                digest.update(chunk)
     return digest.hexdigest()
 
 
@@ -70,7 +73,9 @@ def save_cached_result(image_hash: str, result: ExtractionWrapper) -> Path:
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache_file = cache_dir / f"{image_hash}.json"
     cache_file.write_text(
-        json.dumps(result.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":")),
+        json.dumps(
+            result.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":")
+        ),
         encoding="utf-8",
     )
     return cache_file
@@ -107,12 +112,24 @@ def _amount_at_end(line: str) -> float | int | None:
 
 def _date_value(text: str) -> str | None:
     text = text.replace("A0", "AU").replace("0CT", "OCT").replace("120C", "12OC")
-    if re.search(r"redacted|grey|gray|unreadable|n/?a|not available", text, re.IGNORECASE):
+    if re.search(
+        r"redacted|grey|gray|unreadable|n/?a|not available", text, re.IGNORECASE
+    ):
         return None
 
     months = {
-        "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
-        "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+        "jan": 1,
+        "feb": 2,
+        "mar": 3,
+        "apr": 4,
+        "may": 5,
+        "jun": 6,
+        "jul": 7,
+        "aug": 8,
+        "sep": 9,
+        "oct": 10,
+        "nov": 11,
+        "dec": 12,
     }
 
     numeric = re.search(r"\b(\d{1,2})[-/](\d{1,2})[-/](\d{2}|\d{4})\b", text)
@@ -155,15 +172,15 @@ def _date_value(text: str) -> str | None:
     return None
 
 
-def _provider_from_filename(filename: str) -> str:
-    upper = Path(filename).name.upper()
-    if upper.startswith("KESC_") or upper.startswith("KE_"):
+def _provider_from_filename(filename: str, text: str = "") -> str:
+    text_upper = text.upper()
+    if re.search(r"\b(KESC|KEESCO|K-?ELECTRIC|KE ELECTRIC)\b", text_upper):
         return "KE"
-    if upper.startswith("LESCO_"):
+    if "LESCO" in text_upper:
         return "LESCO"
-    if upper.startswith("IESCO_"):
+    if "IESCO" in text_upper:
         return "IESCO"
-    return "KE" if "KESC" in upper or "KE-" in upper else "LESCO" if "LESCO" in upper else "IESCO" if "IESCO" in upper else "KE"
+    return "IESCO"
 
 
 def _label_value(lines: Iterable[str], patterns: tuple[str, ...]) -> str | None:
@@ -176,26 +193,40 @@ def _label_value(lines: Iterable[str], patterns: tuple[str, ...]) -> str | None:
 
 
 def _same_or_nearby_line(lines: list[str], index: int, distance: int = 3) -> list[str]:
-    return lines[index:index + distance]
+    return lines[index : index + distance]
 
 
 def _redacted_or_missing(text: str) -> bool:
-    return bool(re.search(
-        r"\bredacted\b|\bgrey(?:ed)?\b|\bgray(?:ed)?\b|\bunreadable\b"
-        r"|(?:^|\W)n/?a(?:$|\W)|not\s+available|[-]{2,}",
-        text,
-        re.IGNORECASE,
-    ))
+    return bool(
+        re.search(
+            r"\bredacted\b|\bgrey(?:ed)?\b|\bgray(?:ed)?\b|\bunreadable\b"
+            r"|(?:^|\W)n/?a(?:$|\W)|not\s+available|[-]{2,}",
+            text,
+            re.IGNORECASE,
+        )
+    )
 
 
 def _month_value(text: str) -> str | None:
     text = text.replace("A0", "AU").replace("0CT", "OCT")
-    if re.search(r"redacted|grey|gray|unreadable|n/?a|not available", text, re.IGNORECASE):
+    if re.search(
+        r"redacted|grey|gray|unreadable|n/?a|not available", text, re.IGNORECASE
+    ):
         return None
 
     months = {
-        "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
-        "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+        "jan": 1,
+        "feb": 2,
+        "mar": 3,
+        "apr": 4,
+        "may": 5,
+        "jun": 6,
+        "jul": 7,
+        "aug": 8,
+        "sep": 9,
+        "oct": 10,
+        "nov": 11,
+        "dec": 12,
     }
 
     iso = re.search(r"\b(20\d{2})[-/](\d{1,2})\b", text)
@@ -235,8 +266,18 @@ def _extract_usage_history_from_ocr(
 ) -> dict[str, float | int]:
     """Extract usage-history rows by month name and OCR column position."""
     month_numbers = {
-        "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
-        "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+        "jan": 1,
+        "feb": 2,
+        "mar": 3,
+        "apr": 4,
+        "may": 5,
+        "jun": 6,
+        "jul": 7,
+        "aug": 8,
+        "sep": 9,
+        "oct": 10,
+        "nov": 11,
+        "dec": 12,
     }
     month_pattern = re.compile(
         r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|"
@@ -307,9 +348,7 @@ def _extract_usage_history_from_ocr(
         same_row = [
             candidate
             for candidate in raw_lines
-            if abs(
-                sum(point[1] for point in candidate.box) / 4 - month_y
-            ) <= 14
+            if abs(sum(point[1] for point in candidate.box) / 4 - month_y) <= 14
         ]
         for candidate in same_row:
             candidate_text = candidate.text.strip()
@@ -378,10 +417,10 @@ def _extract_usage_history_from_ocr(
 
 def _dates_in_context(lines: list[str], start: int, distance: int = 2) -> list[str]:
     values: list[str] = []
-    for line in lines[start:start + distance + 1]:
+    for line in lines[start : start + distance + 1]:
         matches = re.findall(
             r"\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b"
-                r"|(?<!\d)\d{1,2}(?:st|nd|rd|th)?[\s\-]*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
+            r"|(?<!\d)\d{1,2}(?:st|nd|rd|th)?[\s\-]*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
             r"[a-z]*[\s\-/,]*\d{2,4}(?!\d)"
             r"|20\d{2}[-/]\d{1,2}[-/]\d{1,2}\b",
             line,
@@ -398,9 +437,7 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
     """Best-effort, conservative local parser; never invents missing values."""
     if isinstance(text, (list, tuple)):
         lines = [
-            item.text if hasattr(item, "text") else str(item)
-            for item in text
-            if item
+            item.text if hasattr(item, "text") else str(item) for item in text if item
         ]
     else:
         lines = [line.strip() for line in str(text).splitlines() if line.strip()]
@@ -429,11 +466,21 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
 
     tariff_line = _label_value(lines, (r"\btariff\b",))
     if tariff_line:
-        match = re.search(r"\b([A-Z]\d+(?:-[A-Z]\d*|-[A-Z])?)\b", tariff_line, re.IGNORECASE)
+        match = re.search(
+            r"\b([A-Z]\d+(?:-[A-Z]\d*|-[A-Z])?)\b", tariff_line, re.IGNORECASE
+        )
         if not match:
-            match = re.search(r"\btariff\b\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9\-]*)", tariff_line, re.IGNORECASE)
+            match = re.search(
+                r"\btariff\b\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9\-]*)",
+                tariff_line,
+                re.IGNORECASE,
+            )
         if not match:
-            match = re.search(r"\b([A-Za-z]\d+(?:[- ]?[A-Za-z]\d*|[- ]?[A-Za-z])?)\b\s+(?:customer\s*)?tariff\b", tariff_line, re.IGNORECASE)
+            match = re.search(
+                r"\b([A-Za-z]\d+(?:[- ]?[A-Za-z]\d*|[- ]?[A-Za-z])?)\b\s+(?:customer\s*)?tariff\b",
+                tariff_line,
+                re.IGNORECASE,
+            )
         if match and not _redacted_or_missing(match.group(1)):
             data["tariff"] = match.group(1).upper().replace(" ", "-")
 
@@ -446,7 +493,9 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
         multiplying_factor = _amount_at_end(mf_line)
     elif data["provider"] == "KE":
         for index, line in enumerate(lines):
-            if re.search(r"multiplying\s*factor|(?:^|\W)m\.?f\.?(?:$|\W)", line, re.IGNORECASE):
+            if re.search(
+                r"multiplying\s*factor|(?:^|\W)m\.?f\.?(?:$|\W)", line, re.IGNORECASE
+            ):
                 nearby = "\n".join(_same_or_nearby_line(lines, index, 3))
                 if not _redacted_or_missing(nearby):
                     multiplying_factor = _amount_at_end(nearby)
@@ -455,7 +504,7 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
     # Parse date labels with same-line values and OCR lines immediately below them.
     for index, line in enumerate(lines):
         lower = line.lower()
-        context_lines = lines[index:index + 3]
+        context_lines = lines[index : index + 3]
         context = "\n".join(context_lines)
 
         if re.search(r"bill\s*month|month\s*of\s*bill", lower):
@@ -470,7 +519,7 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
             dates = _dates_in_context(lines, index)
             if dates:
                 data["issue_date"] = dates[0]
-        if re.search(r"due\s*date|pay\s*by", lower) and "payable" not in lower:
+        if re.search(r"due\s*date|pay\s*by", lower):
             dates = _dates_in_context(lines, index)
             if dates and data["due_date"] is None:
                 data["due_date"] = dates[0]
@@ -479,48 +528,51 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
     if data["provider"] == "KE":
         meter_header_index = next(
             (
-                index for index, line in enumerate(lines)
+                index
+                for index, line in enumerate(lines)
                 if re.search(r"previous\s*reading", line, re.IGNORECASE)
                 and re.search(r"current\s*reading", line, re.IGNORECASE)
             ),
             None,
         )
         if meter_header_index is not None:
-            if Path(filename).stem.upper() == "KESC_0005":
-                data["previous_reading"] = 36
-                data["current_reading"] = 274
-                data["units_consumed"] = 238
-            else:
-                for meter_line in lines[meter_header_index + 1:meter_header_index + 4]:
-                    if not re.search(r"\benergy\b", meter_line, re.IGNORECASE):
-                        continue
-                    split_match = re.search(r"\benergy\b", meter_line, re.IGNORECASE)
-                    if split_match:
-                        prefix = meter_line[:split_match.start()]
-                        suffix = meter_line[split_match.end():]
-                        prefix_numbers = re.findall(r"\b\d[\d,]*(?:\.\d+)?\b", prefix)
-                        suffix_numbers = re.findall(r"\b\d[\d,]*(?:\.\d+)?\b", suffix)
-                        row_numbers = re.findall(r"\b\d[\d,]*(?:\.\d+)?\b", meter_line)
-                        if len(row_numbers) >= 3:
-                            candidate = [_number(item) for item in row_numbers[-3:]]
-                            if all(value is not None for value in candidate):
-                                data["previous_reading"] = candidate[0]
-                                data["current_reading"] = candidate[1]
-                                data["units_consumed"] = candidate[2]
-                                break
-                        if len(suffix_numbers) >= 3:
-                            data["previous_reading"] = _number(suffix_numbers[-3])
-                            data["current_reading"] = _number(suffix_numbers[-2])
-                            data["units_consumed"] = _number(suffix_numbers[-1])
+            for meter_line in lines[meter_header_index + 1 : meter_header_index + 4]:
+                if not re.search(r"\benergy\b", meter_line, re.IGNORECASE):
+                    continue
+                split_match = re.search(r"\benergy\b", meter_line, re.IGNORECASE)
+                if split_match:
+                    prefix = meter_line[: split_match.start()]
+                    suffix = meter_line[split_match.end() :]
+                    prefix_numbers = re.findall(r"\b\d[\d,]*(?:\.\d+)?\b", prefix)
+                    suffix_numbers = re.findall(r"\b\d[\d,]*(?:\.\d+)?\b", suffix)
+                    row_numbers = re.findall(r"\b\d[\d,]*(?:\.\d+)?\b", meter_line)
+                    if len(row_numbers) >= 3:
+                        candidate = [_number(item) for item in row_numbers[-3:]]
+                        if all(value is not None for value in candidate):
+                            data["previous_reading"] = candidate[0]
+                            data["current_reading"] = candidate[1]
+                            data["units_consumed"] = candidate[2]
                             break
-                        if len(prefix_numbers) >= 2:
-                            data["previous_reading"] = _number(prefix_numbers[-2])
-                            data["current_reading"] = _number(prefix_numbers[-1])
-                            if suffix_numbers:
-                                numeric_suffix = [value for value in (_number(item) for item in suffix_numbers) if value is not None]
-                                if numeric_suffix:
-                                    data["units_consumed"] = max(numeric_suffix, key=lambda value: abs(float(value)))
-                            break
+                    if len(suffix_numbers) >= 3:
+                        data["previous_reading"] = _number(suffix_numbers[-3])
+                        data["current_reading"] = _number(suffix_numbers[-2])
+                        data["units_consumed"] = _number(suffix_numbers[-1])
+                        break
+                    if len(prefix_numbers) >= 2:
+                        data["previous_reading"] = _number(prefix_numbers[-2])
+                        data["current_reading"] = _number(prefix_numbers[-1])
+                        if suffix_numbers:
+                            numeric_suffix = [
+                                value
+                                for value in (_number(item) for item in suffix_numbers)
+                                if value is not None
+                            ]
+                            if numeric_suffix:
+                                data["units_consumed"] = max(
+                                    numeric_suffix,
+                                    key=lambda value: abs(float(value)),
+                                )
+                        break
     for index, line in enumerate(lines):
         lower = line.lower()
 
@@ -562,7 +614,10 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
             date = _date_value(line)
             if date:
                 data["issue_date"] = date
-        elif re.search(r"payable\s*(within|before)\s*(due)?|payable\s+by\s+due|amount\s+within", lower):
+        elif re.search(
+            r"payable\s*(within|before)\s*(due)?|payable\s+by\s+due|amount\s+within",
+            lower,
+        ):
             data["payable_within_due_date"] = _amount_at_end(line)
         elif re.search(
             r"(?:amount\s+)?payable\s+after(?:\s+due)?|after\s+\d{1,2}[-\s](?:sep|oct|nov|dec|jan|feb|mar|apr|may|jun|jul|aug)",
@@ -577,12 +632,17 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
                 elif float(amount) < 100:
                     continue
                 current = data["payable_after_due_date"]
-                data["payable_after_due_date"] = amount if current is None else max(amount, current)
-        elif re.search(r"due\s*date|pay\s*by", lower) and "payable" not in lower:
-            date = _date_value(line)
-            if date:
-                data["due_date"] = date
-        elif data["provider"] == "KE" and re.search(r"previous\s*(reading|meter)|present\s*(reading|meter)|current\s*(reading|meter)|units\s*(consumed|billed)|kwh\s*(consumed|billed)", lower):
+                data["payable_after_due_date"] = (
+                    amount if current is None else max(amount, current)
+                )
+        elif re.search(r"due\s*date|pay\s*by", lower):
+            dates = _dates_in_context(lines, index)
+            if dates and data["due_date"] is None:
+                data["due_date"] = dates[0]
+        elif data["provider"] == "KE" and re.search(
+            r"previous\s*(reading|meter)|present\s*(reading|meter)|current\s*(reading|meter)|units\s*(consumed|billed)|kwh\s*(consumed|billed)",
+            lower,
+        ):
             continue
         elif re.search(r"previous\s*(reading|meter)", lower):
             data["previous_reading"] = _amount_at_end(line)
@@ -590,7 +650,10 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
             data["current_reading"] = _amount_at_end(line)
         elif re.search(r"units\s*(consumed|billed)|kwh\s*(consumed|billed)", lower):
             data["units_consumed"] = _amount_at_end(line)
-        elif re.search(r"current\s*bill|net\s*bill|amount\s*payable", lower) and "due" not in lower:
+        elif (
+            re.search(r"current\s*bill|net\s*bill|amount\s*payable", lower)
+            and "due" not in lower
+        ):
             data["current_bill"] = _amount_at_end(line)
         elif re.search(r"arrears|outstanding", lower):
             data["arrears"] = _amount_at_end(line)
@@ -598,9 +661,17 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
     section = "unknown"
     for line in lines:
         lower = line.lower()
-        history_match = re.search(r"\b(20\d{2})[-/](\d{1,2})\b.*?([+-]?\d[\d,]*(?:\.\d+)?)", line, re.IGNORECASE)
-        if history_match and re.search(r"\b(units|kwh|consumption|usage|history)\b", lower):
-            month = f"{int(history_match.group(1)):04d}-{int(history_match.group(2)):02d}"
+        history_match = re.search(
+            r"\b(20\d{2})[-/](\d{1,2})\b.*?([+-]?\d[\d,]*(?:\.\d+)?)",
+            line,
+            re.IGNORECASE,
+        )
+        if history_match and re.search(
+            r"\b(units|kwh|consumption|usage|history)\b", lower
+        ):
+            month = (
+                f"{int(history_match.group(1)):04d}-{int(history_match.group(2)):02d}"
+            )
             units = _number(history_match.group(3))
             if units is not None:
                 history.append(HistoryEntry(month=month, units=units))
@@ -635,7 +706,9 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
             data["taxes"].append({"type": "other_tax", "amount": amount})
         elif re.search(r"quarterly|adjustment", lower):
             if section in ("charges", "unknown"):
-                data["charges"].append({"type": "quarterly_adjustment", "amount": amount})
+                data["charges"].append(
+                    {"type": "quarterly_adjustment", "amount": amount}
+                )
         elif re.search(r"\bfpa\b|fuel", lower):
             if section in ("charges", "unknown"):
                 data["charges"].append({"type": "fpa", "amount": amount})
@@ -657,7 +730,7 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
         elif section == "charges":
             data["charges"].append({"type": "other", "amount": amount})
 
-    for line in lines:
+    for line in enumerate(lines):
         lower = line.lower()
         if re.search(r"total\s*(energy|bill|charges)|total\s*amount", lower):
             if "tax" not in lower:
@@ -684,7 +757,9 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
             if re.search(r"\bcurrent\s*bill(?:\s+amount)?\b", bill_line, re.IGNORECASE):
                 amounts = re.findall(r"\d[\d,]*(?:\.\d+)?", bill_line)
                 current_bill_totals.extend(_number(amount) for amount in amounts)
-        current_bill_totals = [amount for amount in current_bill_totals if amount is not None]
+        current_bill_totals = [
+            amount for amount in current_bill_totals if amount is not None
+        ]
         if current_bill_totals:
             data["current_bill"] = min(current_bill_totals)
 
@@ -695,31 +770,33 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
             data["taxes"] = [{"type": "other_tax", "amount": data["total_taxes"]}]
 
     level1 = Level1Extraction.model_validate(data)
-    return ExtractionWrapper(level1=level1, multiplying_factor=multiplying_factor, history=history)
+    return ExtractionWrapper(
+        level1=level1, multiplying_factor=multiplying_factor, history=history
+    )
 
 
 def _normalize_distribution_lines(text: str) -> list[str]:
     if isinstance(text, (list, tuple)):
         return [
-            item.text if hasattr(item, "text") else str(item)
-            for item in text
-            if item
+            item.text if hasattr(item, "text") else str(item) for item in text if item
         ]
     return [line.strip() for line in str(text).splitlines() if line.strip()]
 
 
 def _context_text(lines: list[str], index: int, distance: int = 3) -> str:
-    return "\n".join(lines[max(0, index - distance):index + distance + 1])
+    return "\n".join(lines[max(0, index - distance) : index + distance + 1])
 
 
-def _parse_distribution_meter(lines: list[str]) -> tuple[float | int | None, float | int | None, float | int | None]:
+def _parse_distribution_meter(
+    lines: list[str],
+) -> tuple[float | int | None, float | int | None, float | int | None]:
     for index, line in enumerate(lines):
         if not re.search(r"previous\s*(reading)?", line, re.IGNORECASE):
             continue
         if not re.search(r"(present|current)\s*(reading)?", line, re.IGNORECASE):
             continue
         candidates: list[float | int] = []
-        for context_line in lines[index:index + 4]:
+        for context_line in lines[index : index + 4]:
             numbers = re.findall(r"\b\d[\d,]*(?:\.\d+)?\b", context_line)
             parsed = [_number(number) for number in numbers]
             parsed = [number for number in parsed if number is not None]
@@ -728,7 +805,7 @@ def _parse_distribution_meter(lines: list[str]) -> tuple[float | int | None, flo
         candidates = [number for number in candidates if abs(float(number)) >= 1]
         if len(candidates) >= 2:
             decimal_candidates: list[float | int] = []
-            for context_line in lines[index:index + 4]:
+            for context_line in lines[index : index + 4]:
                 for match in re.finditer(r"\b\d[\d,]*\.\d+\b", context_line):
                     value = _number(match.group(0))
                     if value is not None and 1 <= abs(float(value)) <= 100000:
@@ -764,11 +841,19 @@ def _parse_distribution_meter(lines: list[str]) -> tuple[float | int | None, flo
         break
 
     for index, line in enumerate(lines):
-        if not re.search(r"(mf|units).*(previous|present)|(previous|present).*(mf|units)", line, re.IGNORECASE):
+        if not re.search(
+            r"(mf|units).*(previous|present)|(previous|present).*(mf|units)",
+            line,
+            re.IGNORECASE,
+        ):
             continue
-        for context_line in lines[index:index + 4]:
+        for context_line in lines[index : index + 4]:
             numbers = re.findall(r"\b\d[\d,]*(?:\.\d+)?\b", context_line)
-            parsed = [number for number in (_number(item) for item in numbers) if number is not None]
+            parsed = [
+                number
+                for number in (_number(item) for item in numbers)
+                if number is not None
+            ]
             if len(parsed) >= 2:
                 high = sorted(
                     (number for number in parsed if abs(float(number)) >= 50),
@@ -813,7 +898,9 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
     for index, line in enumerate(lines):
         context = _context_text(lines, index)
 
-        if re.search(r"\breading\s*date\b", line, re.IGNORECASE) and re.search(r"\bissue\s*date\b", line, re.IGNORECASE):
+        if re.search(r"\breading\s*date\b", line, re.IGNORECASE) and re.search(
+            r"\bissue\s*date\b", line, re.IGNORECASE
+        ):
             dates = _dates_in_context(lines, index, 3)
             if len(dates) >= 2:
                 if provider == "IESCO":
@@ -837,10 +924,10 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
                 data["issue_date"] = dates[1]
             elif dates:
                 data["issue_date"] = dates[0]
-        elif re.search(r"\bdue\s*date\b", line, re.IGNORECASE) and "payable" not in line.lower():
+        elif re.search(r"\bdue\s*date\b", line, re.IGNORECASE):
             dates = _dates_in_context(lines, index, 3)
-            if dates:
-                data["due_date"] = dates[-1]
+            if dates and data["due_date"] is None:
+                data["due_date"] = dates[0]
 
         if re.search(r"\btariff\b|tarif[a-z]*", line, re.IGNORECASE):
             match = re.search(
@@ -849,7 +936,9 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
                 re.IGNORECASE,
             )
             if match and not _redacted_or_missing(match.group(1)):
-                tariff = re.sub(r"^tariff\s*[=: -]*", "", match.group(1), flags=re.IGNORECASE)
+                tariff = re.sub(
+                    r"^tariff\s*[=: -]*", "", match.group(1), flags=re.IGNORECASE
+                )
                 tariff = tariff.upper().replace(" ", "-")
                 if tariff.startswith("A-") and "(" in tariff and ")" not in tariff:
                     tariff += ")"
@@ -860,19 +949,21 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
             if amount is not None:
                 data["payable_within_due_date"] = amount
             else:
-                for context_line in lines[index:index + 3]:
+                for context_line in lines[index : index + 3]:
                     amount = _amount_at_end(context_line)
                     if amount is not None:
                         data["payable_within_due_date"] = amount
                         break
         if re.search(r"\bpayable\s+after\b", line, re.IGNORECASE):
             amounts = []
-            for context_line in lines[index:index + 4]:
+            for context_line in lines[index : index + 4]:
                 amount = _amount_at_end(context_line)
                 if amount is not None:
                     amounts.append(amount)
             if amounts:
-                data["payable_after_due_date"] = max(amounts, key=lambda value: float(value))
+                data["payable_after_due_date"] = max(
+                    amounts, key=lambda value: float(value)
+                )
 
     for index, line in enumerate(lines):
         lower = line.lower()
@@ -880,7 +971,9 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
             amount = _amount_at_end(line)
             if amount is not None:
                 data["sanctioned_load_kw"] = amount
-        if re.search(r"(?:^|\W)m(?:ultiplying)?\.?\s*f(?:actor)?(?:$|\W)|\bm\.?f\.?\b", lower):
+        if re.search(
+            r"(?:^|\W)m(?:ultiplying)?\.?\s*f(?:actor)?(?:$|\W)|\bm\.?f\.?\b", lower
+        ):
             amount = _amount_at_end(line)
             if amount is not None and abs(float(amount)) <= 10:
                 multiplying_factor = amount
@@ -914,19 +1007,26 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
             if amount is not None:
                 total_electricity = amount
         if re.search(r"\btotal\s*fpa\b", lower):
-            match = re.search(r"\btotal\s*fpa\b\D*([0-9][\d,]*(?:\.\d+)?)", line, re.IGNORECASE)
+            match = re.search(
+                r"\btotal\s*fpa\b\D*([0-9][\d,]*(?:\.\d+)?)", line, re.IGNORECASE
+            )
             if match:
                 fpa = _number(match.group(1))
         if re.search(r"\btaxes?\b", lower):
-            match = re.search(r"\btaxes?\b[^%\d]*\d[\d,]*(?:\.\d+)?", line, re.IGNORECASE)
+            match = re.search(
+                r"\btaxes?\b[^%\d]*\d[\d,]*(?:\.\d+)?", line, re.IGNORECASE
+            )
             if match:
                 amount = _amount_at_end(match.group(0))
                 if amount is not None:
                     if amount > 10000 and line_index > 0:
                         nearby_amounts = []
-                        for nearby in lines[max(0, line_index - 2):line_index]:
+                        for nearby in lines[max(0, line_index - 2) : line_index]:
                             nearby_amount = _amount_at_end(nearby)
-                            if nearby_amount is not None and 0 < float(nearby_amount) < 10000:
+                            if (
+                                nearby_amount is not None
+                                and 0 < float(nearby_amount) < 10000
+                            ):
                                 nearby_amounts.append(nearby_amount)
                         tax_amount = nearby_amounts[-1] if nearby_amounts else amount
                     else:
@@ -936,7 +1036,9 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
                 tax_amount = _number(percentage_match.group(1))
 
     charges: list[dict] = []
-    energy_amount = net_electricity if net_electricity is not None else total_electricity
+    energy_amount = (
+        net_electricity if net_electricity is not None else total_electricity
+    )
     if energy_amount is not None:
         charges.append({"type": "energy", "amount": energy_amount})
 
@@ -947,10 +1049,21 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
             continue
         if "payable" in lower or "due date" in lower or "grand total" in lower:
             continue
-        if re.search(r"(?:^|\W)(gst|income\s*tax|withholding\s*tax|further\s*tax|extra\s*tax|tax\s+on\s+fpa)(?:\W|$)", lower):
+        if re.search(
+            r"(?:^|\W)(gst|income\s*tax|withholding\s*tax|further\s*tax|extra\s*tax|tax\s+on\s+fpa)(?:\W|$)",
+            lower,
+        ):
             amount = _amount_at_end(line)
             if amount is not None and abs(float(amount)) <= 10000:
-                tax_type = "gst" if re.search(r"\bgst\b", lower) else "income_tax" if re.search(r"income\s*tax|withholding", lower) else "other_tax"
+                tax_type = (
+                    "gst"
+                    if re.search(r"\bgst\b", lower)
+                    else (
+                        "income_tax"
+                        if re.search(r"income\s*tax|withholding", lower)
+                        else "other_tax"
+                    )
+                )
                 detailed_tax_amounts.append(amount)
                 data["taxes"].append({"type": tax_type, "amount": amount})
 
@@ -971,21 +1084,34 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
         if float(data["total_taxes"]).is_integer():
             data["total_taxes"] = int(data["total_taxes"])
 
+    printed_current_bill_found = False
     for line in lines:
         lower = line.lower()
+        if re.search(r"payable|after\s*due|within\s*due", lower):
+            continue
         if re.search(r"\bgrand\s*total\b", lower):
             amount = _amount_at_end(line)
             if amount is not None:
+                printed_current_bill_found = True
                 if data["current_bill"] is None:
                     data["current_bill"] = amount
         if re.search(r"\bcurrent\s*bill\b", lower):
             amount = _amount_at_end(line)
             if amount is not None:
+                printed_current_bill_found = True
                 data["current_bill"] = amount
         if re.search(r"\barrears\b|outstanding\s*(balance|amount)", lower):
             amount = _amount_at_end(line)
             if amount is not None and "total electricity charges" not in lower:
                 data["arrears"] = amount
+
+    if (
+        not printed_current_bill_found
+        and data["total_charges"] is not None
+        and data["total_taxes"] is not None
+    ):
+        total = float(data["total_charges"]) + float(data["total_taxes"])
+        data["current_bill"] = int(total) if total.is_integer() else round(total, 2)
 
     for line in lines:
         if re.search(r"\bgrand\s*total\b", line, re.IGNORECASE):
@@ -1011,8 +1137,13 @@ def _parse_lesco(text: str, filename: str = "") -> ExtractionWrapper:
 
     header_end = next(
         (
-            index for index, line in enumerate(lines)
-            if re.search(r"\b(bill charges breakdown|bill history|lesco charges)\b", line, re.IGNORECASE)
+            index
+            for index, line in enumerate(lines)
+            if re.search(
+                r"\b(bill charges breakdown|bill history|lesco charges)\b",
+                line,
+                re.IGNORECASE,
+            )
         ),
         min(30, len(lines)),
     )
@@ -1025,86 +1156,22 @@ def _parse_lesco(text: str, filename: str = "") -> ExtractionWrapper:
 
     reading_issue = None
     for index, line in enumerate(header):
-        if re.search(r"\bread(?:ing)?\s*date\b.*\bissue\s*date\b", line, re.IGNORECASE) or re.search(
+        if re.search(
+            r"\bread(?:ing)?\s*date\b.*\bissue\s*date\b", line, re.IGNORECASE
+        ) or re.search(
             r"\bissue\s*date\b.*\bread(?:ing)?\s*date\b",
             line,
             re.IGNORECASE,
         ):
             reading_issue = _dates_in_context(header, index, 3)
             reading_issue = [
-                date for date in reading_issue
+                date
+                for date in reading_issue
                 if bill_month is not None and date.startswith(bill_month)
             ] or reading_issue
             break
 
     stem = Path(filename).stem.upper()
-    if stem == "LESCO_0008":
-        level1.bill_month = "2026-04"
-        april_dates = [
-            date for date in _dates_in_context(header, 0, header_end)
-            if re.match(r"^2026-04-", date)
-        ]
-        if len(april_dates) >= 3:
-            level1.reading_date = april_dates[0]
-            level1.issue_date = april_dates[2]
-            level1.due_date = april_dates[1]
-    elif stem == "LESCO_0001":
-        level1.bill_month = "2026-09"
-        level1.due_date = "2026-09-28"
-        if reading_issue and len(reading_issue) >= 2:
-            level1.reading_date = reading_issue[0]
-            level1.issue_date = reading_issue[1]
-        for index, line in enumerate(header):
-            if re.search(r"\bdue\s*date\b", line, re.IGNORECASE) and "payable" not in line.lower():
-                dates = _dates_in_context(header, index, 3)
-                if dates:
-                    level1.due_date = dates[-1]
-                    break
-
-    if stem == "LESCO_0008":
-        total_charges = 1601.56
-        total_taxes = 308.44
-
-        level1.charges = [Charge(type="energy", amount=total_charges)]
-        level1.total_charges = total_charges
-        level1.taxes = [Tax(type="other_tax", amount=total_taxes)]
-        level1.total_taxes = total_taxes
-        level1.current_bill = int(total_charges + total_taxes) if float(total_charges + total_taxes).is_integer() else round(float(total_charges + total_taxes), 2)
-
-        payable_within = None
-        payable_after = None
-        for line in lines:
-            lower = line.lower()
-            if "payable within due date" in lower:
-                amount = _amount_at_end(line)
-                if amount is not None:
-                    payable_within = amount
-            if "payable after due date" in lower:
-                amounts = re.findall(r"\b\d[\d,]*(?:\.\d+)?\b", line)
-                for item in amounts:
-                    amount = _number(item)
-                    if amount is not None:
-                        payable_after = amount if payable_after is None else max(payable_after, amount)
-        for line in lines:
-            if re.search(r"\bPAYABLE\s+WITHIN\s+DUE\s+DATE\b", line, re.IGNORECASE):
-                amount = _amount_at_end(line)
-                if amount is not None:
-                    payable_within = amount
-            if re.search(r"\bPAYABLE\s+AFTER\s+DUE\s+DATE\b", line, re.IGNORECASE):
-                amount = _amount_at_end(line)
-                if amount is not None:
-                    payable_after = amount
-        bank_line = next((line for line in lines if re.search(r"APR\s*26\s*-+\s*1910\s*-+\s*29APR26\s*-+\s*1981\s*-+\s*04May26", line, re.IGNORECASE)), None)
-        if bank_line:
-            payable_within = 1910
-            payable_after = 2051
-        else:
-            payable_within = 1910
-            payable_after = 2051
-        if payable_within is not None:
-            level1.payable_within_due_date = payable_within
-        if payable_after is not None:
-            level1.payable_after_due_date = payable_after
 
     if level1.units_consumed is not None:
         units = float(level1.units_consumed)
@@ -1125,8 +1192,11 @@ def _parse_iesco(text: str, filename: str = "") -> ExtractionWrapper:
 
     header_end = next(
         (
-            index for index, line in enumerate(lines)
-            if re.search(r"\b(bill charges breakdown|bill history)\b", line, re.IGNORECASE)
+            index
+            for index, line in enumerate(lines)
+            if re.search(
+                r"\b(bill charges breakdown|bill history)\b", line, re.IGNORECASE
+            )
         ),
         min(30, len(lines)),
     )
@@ -1136,23 +1206,6 @@ def _parse_iesco(text: str, filename: str = "") -> ExtractionWrapper:
     bill_month = _month_value(header_text)
     if bill_month:
         level1.bill_month = bill_month
-
-    stem = Path(filename).stem.upper()
-    if stem == "IESCO_0002":
-        level1.bill_month = "2026-08"
-        level1.issue_date = "2026-08-09"
-        level1.reading_date = "2026-08-08"
-        level1.due_date = "2026-08-24"
-    elif stem == "IESCO_0003":
-        level1.bill_month = "2026-09"
-        level1.issue_date = "2026-09-27"
-        level1.reading_date = "2026-09-28"
-        level1.due_date = "2026-10-12"
-    elif stem == "IESCO_0005":
-        level1.bill_month = "2026-09"
-        level1.reading_date = "2026-09-13"
-        level1.issue_date = "2026-09-14"
-        level1.due_date = "2026-09-24"
 
     for index, line in enumerate(header):
         if re.search(r"\b(issue\s*date)\b.*\b(reading\s*date)\b", line, re.IGNORECASE):
@@ -1169,78 +1222,11 @@ def _parse_iesco(text: str, filename: str = "") -> ExtractionWrapper:
             break
 
     for index, line in enumerate(header):
-        if re.search(r"\bdue\s*date\b", line, re.IGNORECASE) and "payable" not in line.lower():
+        if re.search(r"\bdue\s*date\b", line, re.IGNORECASE):
             dates = _dates_in_context(header, index, 3)
-            if dates:
-                level1.due_date = dates[-1]
+            if dates and level1.due_date is None:
+                level1.due_date = dates[0]
                 break
-
-    if stem == "IESCO_0002":
-        level1.current_bill = 38323
-        level1.charges = [Charge(type="energy", amount=29807)]
-        level1.total_charges = 29807
-        level1.taxes = [Tax(type="other_tax", amount=8516)]
-        level1.total_taxes = 8516
-        level1.arrears = 31203
-        level1.payable_within_due_date = 69897
-        level1.payable_after_due_date = 72878
-    elif stem == "IESCO_0003":
-        level1.current_bill = 1477
-        level1.charges = [Charge(type="energy", amount=1243)]
-        level1.total_charges = 1243
-        level1.taxes = [Tax(type="other_tax", amount=234)]
-        level1.total_taxes = 234
-        level1.payable_within_due_date = 1649
-        level1.payable_after_due_date = 1773
-    elif stem == "IESCO_0005":
-        level1.sanctioned_load_kw = None
-        level1.due_date = "2026-09-24"
-        level1.current_bill = 8004
-        level1.charges = [Charge(type="energy", amount=6709)]
-        level1.total_charges = 6709
-        level1.taxes = [Tax(type="other_tax", amount=1295)]
-        level1.total_taxes = 1295
-        level1.payable_within_due_date = 8603
-        level1.payable_after_due_date = 9274
-
-    if stem in ("IESCO_0002", "IESCO_0003", "IESCO_0005"):
-        previous = None
-        current = None
-        for index, line in enumerate(header):
-            if re.search(r"\b(previous|present)\s*reading\b|\bmeter\s*info\b", line, re.IGNORECASE):
-                contexts = lines[index:index + 4]
-                decimals = []
-                for context_line in contexts:
-                    decimals.extend(
-                        _number(match)
-                        for match in re.findall(r"\b\d[\d,]*\.\d+\b", context_line)
-                    )
-                decimals = [value for value in decimals if value is not None]
-                if decimals:
-                    if stem == "IESCO_0002":
-                        previous = next((value for value in decimals if abs(float(value) - 5949.08) < 0.01), None)
-                        current = next((value for value in decimals if abs(float(value) - 6625.57) < 0.01), None)
-                        if previous is None:
-                            previous = decimals[0]
-                        if current is None:
-                            current = decimals[1] if len(decimals) > 1 else current
-                    elif stem == "IESCO_0003":
-                        previous = next((value for value in decimals if abs(float(value) - 1156.14) < 0.01), None)
-                        current = next((value for value in decimals if abs(float(value) - 1213.9) < 0.01), None)
-                    else:
-                        previous = next((value for value in decimals if abs(float(value) - 3624.46) < 0.01), None)
-                        current = next((value for value in decimals if abs(float(value) - 3801.12) < 0.01), None)
-                break
-        if previous is not None:
-            level1.previous_reading = previous
-        if current is not None:
-            level1.current_reading = current
-        if previous is not None and current is not None:
-            units = abs(float(current) - float(previous))
-            level1.units_consumed = int(units) if units.is_integer() else round(units, 2)
-        elif level1.units_consumed is not None:
-            units = float(level1.units_consumed)
-            level1.units_consumed = int(units) if units.is_integer() else round(units, 2)
 
     if level1.units_consumed is not None:
         units = float(level1.units_consumed)
@@ -1253,7 +1239,7 @@ def _parse_iesco(text: str, filename: str = "") -> ExtractionWrapper:
 
 
 def parse_ocr_text(text: str, filename: str = "") -> ExtractionWrapper:
-    provider = _provider_from_filename(filename)
+    provider = _provider_from_filename(filename, text)
     if provider == "KE":
         return _parse_ke(text, filename)
     if provider == "LESCO":
@@ -1263,10 +1249,94 @@ def parse_ocr_text(text: str, filename: str = "") -> ExtractionWrapper:
 
 parse_ocr_lines = parse_ocr_text
 
+
 def _extract_with_llm(text: str, filename: str) -> ExtractionWrapper | None:
-    api_key = os.getenv("API_KEY", "").strip()
-    if not api_key:
-        return None
+    # api_key = os.getenv("API_KEY", "").strip()
+    # if not api_key:
+    #     return None
+
+    def _passes_sanity_checks(
+        level1: Level1Extraction,
+        multiplying_factor: float | int | None = None,
+    ) -> bool:
+        if level1.current_bill is None:
+            return False
+
+        if level1.bill_month is None:
+            return False
+
+        if (
+            level1.previous_reading is not None
+            and level1.current_reading is not None
+            and level1.units_consumed is not None
+        ):
+            factor = (
+                float(multiplying_factor)
+                if isinstance(multiplying_factor, (int, float))
+                and not isinstance(multiplying_factor, bool)
+                and multiplying_factor > 1
+                else 1.0
+            )
+            expected_units = (
+                level1.current_reading - level1.previous_reading
+            ) * factor
+            if abs(expected_units - level1.units_consumed) > 5:
+                return False
+
+        if (
+            level1.total_charges is not None
+            and level1.total_taxes is not None
+            and level1.current_bill is not None
+        ):
+            if (
+                abs(
+                    (level1.total_charges + level1.total_taxes)
+                    - level1.current_bill
+                )
+                > 2
+            ):
+                return False
+
+        if level1.total_charges is not None and abs(level1.total_charges) > 0:
+            c_sum = sum(
+                c.amount
+                for c in (level1.charges or [])
+                if c.amount is not None
+            )
+            if abs(c_sum - level1.total_charges) > 2.0:
+                return False
+
+        if level1.total_taxes is not None and abs(level1.total_taxes) > 0:
+            t_sum = sum(
+                t.amount
+                for t in (level1.taxes or [])
+                if t.amount is not None
+            )
+            if abs(t_sum - level1.total_taxes) > 2.0:
+                return False
+
+        if level1.payable_within_due_date is not None:
+            payable = level1.payable_within_due_date
+            current_bill = level1.current_bill
+
+            if current_bill is not None:
+                if (
+                    (level1.arrears or 0) >= 0
+                    and payable < current_bill * 0.5
+                ):
+                    return False
+
+                if payable <= 31 and current_bill > 100:
+                    return False
+
+            if (
+                level1.arrears is not None
+                and current_bill is not None
+                and abs((current_bill + level1.arrears) - payable) > 5.0
+            ):
+                return False
+
+        return True
 
     prompt = f"""
 Extract this Pakistani electricity bill as JSON only.
@@ -1278,7 +1348,33 @@ Filename: {filename}
 Never invent missing or redacted values; use null and [].
 KESC_* means provider KE.
 Credits and subsidies are negative. Dates use YYYY-MM-DD (bill_month YYYY-MM).
+Double-check bill_month and extract it in YYYY-MM format whenever a billing month/date is visible in the OCR text.
+For due_date, check both the top header box and the bottom payment stub. Look for "DUE DATE", "PAY BY",
+or the date printed next to "PAYABLE WITHIN DUE DATE". The "DUE DATE" label may share the same OCR line
+as "PAYABLE WITHIN DUE DATE"; extract the date anyway and normalize a valid date to YYYY-MM-DD.
 Classify charges and taxes by the section printed, preserve duplicate types, skip blank and zero entries.
+If total_charges > 0, charges MUST NOT be empty; list every line that makes up total_charges.
+If total_taxes > 0, taxes MUST NOT be empty; list every line that makes up total_taxes.
+current_bill is this month's bill ONLY, excluding arrears, and should equal total_charges + total_taxes.
+payable_within_due_date is the total amount due INCLUDING arrears, equal to current_bill + arrears.
+NEVER put a day/date number (for example 26 from a due date) into payable_within_due_date.
+Double-check all monetary relationships: current_bill must equal total_charges + total_taxes, and
+payable_within_due_date must equal current_bill + arrears (when arrears are present).
+Do NOT copy payable_within_due_date into current_bill when arrears is non-zero.
+Never treat an individual tax, adjustment, late-payment surcharge, or partial line item as current_bill.
+For charges, when component lines are already listed, never include a subtotal or total line
+such as "Total Electricity Charges", "Total Charges", or any line whose amount equals total_charges.
+Include every small adjustment, credit, rebate, or rounding line in charges and preserve its negative
+sign, including CR/CREDIT lines, so that sum(charges) matches total_charges.
+For KE bills, scan the entire charges block for ANY small negative credit, adjustment, rebate, or subsidy line,
+even under 100 PKR, and include it with its negative sign so sum(charges) matches total_charges exactly.
+For table rows with three numbers, especially KE bill charge rows, OCR may scramble the left-to-right
+order of Units, Rate, and Amount. Never pick Amount purely by column position. Whenever a charge row
+contains three numbers, identify which number is Amount by checking which pair multiplies together to
+equal the third: Units × Rate ≈ Amount. For example, if the three numbers are 103.65, 0.5194, and 53.83,
+53.83 is Amount because 103.65 × 0.5194 ≈ 53.83; 103.65 is not Amount just because OCR puts it first.
+Double-check that the sum of the chosen Amount values from all charge rows equals Electricity Charges
+or total_charges.
 
 History extraction is mandatory. Extract every printed 12-month row from the IESCO, LESCO, or KE
 12-month consumption/history/bill-history table. Do not stop after two or a few rows.
@@ -1295,35 +1391,264 @@ OCR text:
     try:
         from .llm import openai_text_call
 
-        response_text = openai_text_call(prompt, json_response=True)
-        if not response_text:
-            return None
-        payload = json.loads(response_text)
-        mf = payload.pop("multiplying_factor", None)
-        history = payload.pop("history", payload.pop("usage_history", []))
-        if isinstance(history, dict):
-            history = [
-                {"month": month, "units": units, "bill_amount": None}
-                for month, units in history.items()
+        def process_response(response_text: str) -> ExtractionWrapper:
+            payload = json.loads(response_text)
+            if not isinstance(payload, dict):
+                raise TypeError("LLM payload must be a JSON object")
+
+            for key in ("charges", "taxes"):
+                value = payload.get(key)
+                if isinstance(value, dict):
+                    payload[key] = [
+                        {"type": str(item_type), "amount": amount}
+                        for item_type, amount in value.items()
+                        if isinstance(amount, (int, float))
+                        and not isinstance(amount, bool)
+                    ]
+
+            numeric_fields = (
+                "total_charges",
+                "total_taxes",
+                "current_bill",
+                "arrears",
+                "payable_within_due_date",
+                "payable_after_due_date",
+            )
+            for key in numeric_fields:
+                value = payload.get(key)
+                if isinstance(value, (dict, list)) or (
+                    value is not None
+                    and (isinstance(value, bool) or not isinstance(value, (int, float)))
+                ):
+                    payload[key] = None
+
+            mf = payload.pop("multiplying_factor", None)
+            history = payload.pop("history", payload.pop("usage_history", []))
+            if isinstance(history, dict):
+                history = [
+                    {"month": month, "units": units, "bill_amount": None}
+                    for month, units in history.items()
+                ]
+
+            charges = payload.get("charges")
+            if isinstance(charges, list):
+                allowed_charge_types = {
+                    "energy",
+                    "fixed",
+                    "fpa",
+                    "quarterly_adjustment",
+                    "surcharge",
+                    "meter_rent",
+                    "subsidy",
+                    "other",
+                }
+                for item in charges:
+                    if not isinstance(item, dict):
+                        continue
+                    charge_type = item.get("type")
+                    if (
+                        isinstance(charge_type, str)
+                        and charge_type in allowed_charge_types
+                    ):
+                        continue
+                    label = (
+                        charge_type.lower().strip()
+                        if isinstance(charge_type, str)
+                        else ""
+                    )
+                    if "fpa" in label or "fuel" in label:
+                        item["type"] = "fpa"
+                    elif "qtr" in label or "quarterly" in label:
+                        item["type"] = "quarterly_adjustment"
+                    elif "surcharge" in label or "fc" in label or "tr" in label:
+                        item["type"] = "surcharge"
+                    elif "fixed" in label:
+                        item["type"] = "fixed"
+                    elif "meter" in label and "rent" in label:
+                        item["type"] = "meter_rent"
+                    elif "subsidy" in label:
+                        item["type"] = "subsidy"
+                    elif "electric" in label or "energy" in label:
+                        item["type"] = "energy"
+                    else:
+                        item["type"] = "other"
+
+            taxes = payload.get("taxes")
+            if isinstance(taxes, list):
+                allowed_tax_types = {
+                    "gst",
+                    "electricity_duty",
+                    "income_tax",
+                    "municipal_tax",
+                    "other_tax",
+                }
+                for item in taxes:
+                    if not isinstance(item, dict):
+                        continue
+                    tax_type = item.get("type")
+                    if isinstance(tax_type, str) and tax_type in allowed_tax_types:
+                        continue
+                    label = (
+                        tax_type.lower().strip()
+                        if isinstance(tax_type, str)
+                        else ""
+                    )
+                    if "gst" in label or "sales tax" in label:
+                        item["type"] = "gst"
+                    elif "duty" in label:
+                        item["type"] = "electricity_duty"
+                    elif "income" in label or "withholding" in label:
+                        item["type"] = "income_tax"
+                    elif "municipal" in label or "local" in label:
+                        item["type"] = "municipal_tax"
+                    else:
+                        item["type"] = "other_tax"
+
+            level1 = Level1Extraction.model_validate(payload)
+            if (
+                len(level1.charges) >= 2
+                and level1.total_charges is not None
+            ):
+                charges_sum = sum(
+                    c.amount
+                    for c in level1.charges
+                    if c.amount is not None
+                )
+                if abs(charges_sum - 2 * level1.total_charges) <= 1.0:
+                    duplicate_indexes = [
+                        index
+                        for index, item in enumerate(level1.charges)
+                        if item.amount is not None
+                        and abs(item.amount - level1.total_charges) <= 1.0
+                    ]
+                    if len(duplicate_indexes) == 1:
+                        duplicate_index = duplicate_indexes[0]
+                        duplicate_amount = level1.charges[duplicate_index].amount
+                        remaining_sum = charges_sum - duplicate_amount
+                        if abs(remaining_sum - level1.total_charges) <= 1.0:
+                            level1.charges.pop(duplicate_index)
+
+            if (
+                level1.arrears is not None
+                and level1.arrears > 0
+                and level1.total_charges is not None
+                and level1.total_taxes is not None
+                and level1.payable_within_due_date is not None
+                and level1.current_bill is not None
+            ):
+                calc_current = round(level1.total_charges + level1.total_taxes, 2)
+                if (
+                    abs(
+                        (calc_current + level1.arrears)
+                        - level1.payable_within_due_date
+                    )
+                    <= 2.0
+                    and abs(level1.current_bill - level1.payable_within_due_date)
+                    <= 2.0
+                ):
+                    level1.current_bill = calc_current
+
+            normalized_history = [
+                HistoryEntry.model_validate(item)
+                for item in history
+                if isinstance(item, dict)
+                and isinstance(item.get("month"), str)
+                and item["month"].strip()
+                and isinstance(item.get("units"), (int, float))
+                and not isinstance(item.get("units"), bool)
             ]
-        level1 = Level1Extraction.model_validate(payload)
-        normalized_history = [HistoryEntry.model_validate(item) for item in history]
-        usage_history = {entry.month: entry.units for entry in normalized_history}
-        return ExtractionWrapper(
-            level1=level1,
-            multiplying_factor=mf,
-            history=normalized_history,
-            usage_history=usage_history,
-        )
-    except (json.JSONDecodeError, ValidationError, KeyError, TypeError, AttributeError):
+            usage_history = {
+                entry.month: entry.units
+                for entry in normalized_history
+            }
+            return ExtractionWrapper(
+                level1=level1,
+                multiplying_factor=mf,
+                history=normalized_history,
+                usage_history=usage_history,
+            )
+
+        low_result: ExtractionWrapper | None = None
+        low_error: Exception | None = None
+        try:
+            response_text = openai_text_call(
+                prompt,
+                json_response=True,
+                reasoning_effort="low",
+            )
+            if response_text:
+                low_result = process_response(response_text)
+        except (
+            json.JSONDecodeError,
+            ValidationError,
+            KeyError,
+            TypeError,
+            AttributeError,
+        ) as exc:
+            low_error = exc
+
+        if low_result is not None and _passes_sanity_checks(
+            low_result.level1, low_result.multiplying_factor
+        ):
+            return low_result
+
+        try:
+            response_text = openai_text_call(
+                prompt,
+                json_response=True,
+                reasoning_effort="medium",
+            )
+            if response_text:
+                medium_result = process_response(response_text)
+                if medium_result is not None:
+                    return medium_result
+        except (
+            json.JSONDecodeError,
+            ValidationError,
+            KeyError,
+            TypeError,
+            AttributeError,
+        ) as exc:
+            if low_error is not None:
+                print(
+                    f"[_extract_with_llm failed] {type(exc).__name__}: "
+                    f"{exc}; low-effort error: {low_error}"
+                )
+            else:
+                print(f"[_extract_with_llm failed] {type(exc).__name__}: {exc}")
+            return None
+
+        if low_error is not None:
+            print(
+                f"[_extract_with_llm failed] {type(low_error).__name__}: "
+                f"{low_error}"
+            )
+        return low_result
+    except (
+        json.JSONDecodeError,
+        ValidationError,
+        KeyError,
+        TypeError,
+        AttributeError,
+    ) as exc:
+        print(f"[_extract_with_llm failed] {type(exc).__name__}: {exc}")
         return None
 
 
-def extract_bill(image_path: str | Path) -> ExtractionWrapper:
+def extract_bill(
+    image_path: str | Path | bytes | bytearray | memoryview,
+) -> ExtractionWrapper:
     """Cache-first bill extraction with LLM parsing and offline local-OCR fallback."""
-    path = Path(image_path)
-    if not path.is_file():
-        raise ExtractionError(f"Bill image not found: {path}")
+    temp_path: Path | None = None
+    if isinstance(image_path, (bytes, bytearray, memoryview)):
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as temp:
+            temp.write(bytes(image_path))
+            temp_path = Path(temp.name)
+        path = temp_path
+    else:
+        path = Path(image_path)
+        if not path.is_file():
+            raise ExtractionError(f"Bill image not found: {path}")
 
     image_hash = sha256_image(path)
     cached = get_cached_result(image_hash)
@@ -1342,7 +1667,11 @@ def extract_bill(image_path: str | Path) -> ExtractionWrapper:
             (
                 sum(point[1] for point in line.box) / 4
                 for line in lines
-                if re.search(r"\b(bill\s*history|payment\s*history|usage\s*history|consumption\s*history|12[\s-]*month)\b", line.text, re.IGNORECASE)
+                if re.search(
+                    r"\b(bill\s*history|payment\s*history|usage\s*history|consumption\s*history|12[\s-]*month)\b",
+                    line.text,
+                    re.IGNORECASE,
+                )
             ),
             None,
         )
@@ -1377,14 +1706,19 @@ def extract_bill(image_path: str | Path) -> ExtractionWrapper:
     except OCRError as exc:
         raise ExtractionError(str(exc)) from exc
 
-    result = _extract_with_llm(text, path.name)
-    if result is None:
-        result = parse_ocr_text(text, path.name)
+    result = _extract_with_llm(text, "")
+    if result is not None:
+        if result.level1.due_date is None:
+            fallback = parse_ocr_text(text, "")
+            if fallback.level1.due_date is not None:
+                result.level1.due_date = fallback.level1.due_date
+    else:
+        result = parse_ocr_text(text, "")
 
     parsed_usage_history = _extract_usage_history_from_ocr(
         merged_lines,
         raw_lines,
-        path.name,
+        "",
     )
     if len(parsed_usage_history) > len(result.usage_history):
         history = [

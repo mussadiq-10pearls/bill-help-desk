@@ -346,3 +346,67 @@ Our CI build is failing on a unit test. Please diagnose and fix it with the smal
 4. Re-run the full unit test suite (and `python -m py_compile` on any edited file) and show me:
    - The `git diff` of your fix
    - Confirmation that all tests pass
+
+### 20.1
+Do NOT touch `output/level1.csv`, `output/level2.csv`, or `source/app.py`.
+In `source/core/extractor.py` only, make two small generic improvements to the vision/extraction prompt for Pakistani PITC electricity bills (LESCO, IESCO, etc.):
+
+1. `due_date`: Explicitly instruct the model to check BOTH the top header box AND the bottom payment stub (look for "DUE DATE", "PAY BY", or the date printed next to "PAYABLE WITHIN DUE DATE"). Always normalize valid dates to YYYY-MM-DD.
+2. `current_bill`: Explicitly instruct the model that `current_bill` is the total current-month bill (roughly equal to `total_charges + total_taxes`), NOT an individual tax, adjustment, late-payment surcharge, or partial line item.
+
+Keep changes minimal and run only `python -m py_compile source/core/extractor.py`.
+<hr>
+Edit ONLY `source/core/extractor.py`. Do NOT touch `output/level1.csv`, `output/level2.csv`, or any other file.
+
+1. Remove ALL remaining hardcoded filename blocks (`if Path(filename).stem.upper() == "KESC_0005":`, `if stem == "IESCO_0002": ... elif ...`, and `if stem in ("IESCO_0002", "IESCO_0003", "IESCO_0005"):`), keeping the surrounding generic logic intact.
+2. Fix `due_date` in `_parse_ke`, `_parse_distribution_bill`, and `_parse_iesco`: remove the `and "payable" not in lower` / `and "payable" not in line.lower()` exclusion so lines containing both "DUE DATE" and "PAYABLE WITHIN DUE DATE" are still searched with `_dates_in_context(...)`. Set `due_date` to the first valid date found if it is still `None`.
+3. Fix `current_bill` in `_parse_distribution_bill`: skip any line containing `payable`, `after due`, or `within due` when matching `current_bill`. Only fall back to `total_charges + total_taxes` if no printed `current_bill` was found and both values are not `None`.
+4. Run `python -m py_compile source/core/extractor.py` to verify syntax. Do NOT run a long test loop or explore other files. #attachment:extractor.py 
+<hr>
+Edit ONLY `source/core/extractor.py`. Do NOT touch `output/level1.csv`, `output/level2.csv`, or any other file.
+
+1. Remove ALL remaining hardcoded filename blocks (`if Path(filename).stem.upper() == "KESC_0005":`, `if stem == "IESCO_0002": ... elif ...`, and `if stem in ("IESCO_0002", "IESCO_0003", "IESCO_0005"):`), keeping the surrounding generic logic intact.
+2. Fix `due_date` in `_parse_ke`, `_parse_distribution_bill`, and `_parse_iesco`: remove the `and "payable" not in lower` / `and "payable" not in line.lower()` exclusion so lines containing both "DUE DATE" and "PAYABLE WITHIN DUE DATE" are still searched with `_dates_in_context(...)`. Set `due_date` to the first valid date found if it is still `None`.
+3. Fix `current_bill` in `_parse_distribution_bill`: skip any line containing `payable`, `after due`, or `within due` when matching `current_bill`. Only fall back to `total_charges + total_taxes` if no printed `current_bill` was found and both values are not `None`.
+4. Run `python -m py_compile source/core/extractor.py` to verify syntax. Do NOT run a long test loop or explore other files. #attachment:extractor.py 
+<hr>
+Edit ONLY `source/core/extractor.py`. Do NOT touch any other file.
+
+Since API_KEY is set, `_extract_with_llm` is the main path. Make these 2 small generic fixes:
+
+1. In `_extract_with_llm`'s prompt:
+   - Explicitly state that `current_bill` MUST NEVER be copied from `payable_within_due_date`, `payable_after_due_date`, or `arrears`. It is strictly the current month's bill (equal to `total_charges + total_taxes`).
+   - Explicitly state that for `due_date`, the label "DUE DATE" may share the same OCR line as "PAYABLE WITHIN DUE DATE" — extract the date anyway and normalize to YYYY-MM-DD.
+
+2. In `extract_bill()`, right after `result = _extract_with_llm(text, "")` succeeds:
+   - If `result.level1.due_date is None`, run `fallback = parse_ocr_text(text, "")` and if `fallback.level1.due_date` is not None, copy ONLY `due_date` onto `result.level1`.
+
+3. Run `python -m py_compile source/core/extractor.py` only.
+<hr>
+Edit ONLY `source/core/extractor.py`.
+
+Inside the LLM extraction prompt in `_extract_with_llm()`, add this explicit rule for table rows with multiple numbers (especially KE bills):
+- OCR may scramble the left-to-right order of `Units`, `Rate`, and `Amount` on the same row.
+- Never pick `Amount` purely by column position. Whenever a charge row has three numbers, identify which number is `Amount` by checking which pair multiplies together to equal the third (`Units × Rate ≈ Amount`, e.g., `103.65 × 0.5194 ≈ 53.83` means `53.83` is the `Amount`, NOT `103.65`).
+- Double-check that the sum of chosen `Amount` values equals `Electricity Charges` / `total_charges`.
+
+Run `python -m py_compile source/core/extractor.py` only.
+<hr>
+Edit ONLY `source/core/extractor.py`.
+
+1. Replace/expand `_passes_sanity_checks(level1)` so ANY internal math or structural mismatch forces a retry with `reasoning_effort="medium"`:
+   - Require `level1.charges` sum to match `level1.total_charges` within `2.0` whenever `level1.total_charges is not None` and `abs(level1.total_charges) > 0` (even if `level1.charges` is empty).
+   - Require `level1.taxes` sum to match `level1.total_taxes` within `2.0` whenever `level1.total_taxes is not None` and `abs(level1.total_taxes) > 0` (even if `level1.taxes` is empty).
+   - Require `total_charges + total_taxes` to match `current_bill` within `2.0` whenever all three are present.
+   - Require `payable_within_due_date` to be plausible: if `level1.payable_within_due_date is not None` and `level1.current_bill is not None`:
+     - If `(level1.arrears or 0) >= 0` and `level1.payable_within_due_date < level1.current_bill * 0.5`: return `False` (catches grabbing a day-of-month like `26` instead of the bill amount).
+     - If `level1.arrears is not None` and `abs((level1.current_bill + level1.arrears) - level1.payable_within_due_date) > 5.0`: return `False`.
+   - Require `level1.bill_month` not to be `None` when `level1.current_bill` is present (so a missed header/date also triggers a `medium` retry).
+   - Reject clearly bogus payable values when `level1.payable_within_due_date is not None` and `level1.payable_within_due_date <= 31` while `(level1.current_bill or 0) > 100`.
+
+2. In the LLM extraction prompt inside `_extract_with_llm()`:
+   - Explicitly warn the model NEVER to put day/date numbers (e.g., `26` from a due date) into `payable_within_due_date`.
+   - Remind it that `current_bill` must equal `total_charges + total_taxes`, and `payable_within_due_date` must equal `current_bill + arrears` (when arrears are present).
+   - Double-check that `bill_month` is extracted in `YYYY-MM` format whenever a billing month/date is visible in the OCR text.
+
+3. Run `python -m py_compile source/core/extractor.py` only.

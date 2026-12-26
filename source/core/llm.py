@@ -8,7 +8,6 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 
@@ -17,10 +16,7 @@ class TextLLMError(RuntimeError):
 
 
 def _api_key() -> str:
-    return (
-        os.getenv("OPENAI_API_KEY", "").strip()
-        or os.getenv("API_KEY", "").strip()
-    )
+    return os.getenv("OPENAI_API_KEY", "").strip() or os.getenv("API_KEY", "").strip()
 
 
 def openai_text_call(
@@ -28,6 +24,7 @@ def openai_text_call(
     *,
     temperature: float | None = None,
     json_response: bool = False,
+    reasoning_effort: str | None = None,
 ) -> str | None:
     """Call the configured OpenAI text model and raise exact provider failures."""
     provider = os.getenv("MODEL_PROVIDER", "openai").strip().lower()
@@ -56,6 +53,14 @@ def openai_text_call(
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
         }
+        effort = (
+            reasoning_effort
+            if reasoning_effort is not None
+            else os.getenv("REASONING_EFFORT", "low")
+        )
+        effort = effort.strip().lower()
+        if effort:
+            kwargs["reasoning_effort"] = effort
         if temperature is not None:
             kwargs["temperature"] = temperature
         if json_response:
