@@ -1331,6 +1331,8 @@ def main() -> None:
             type=["png", "jpg", "jpeg", "tif", "tiff", "bmp"],
             accept_multiple_files=True,
         )
+        sample_folder = PROJECT_DIR / "test" / "bills"
+        load_samples = st.button("Load sample bills from test/")
 
         status_filter = st.selectbox("Status", ["All", "Ready", "Needs review"])
         provider_filter = st.selectbox("Provider", ["All", "KE", "LESCO", "IESCO"])
@@ -1349,22 +1351,17 @@ def main() -> None:
 
     upload_names = tuple(file.name for file in (uploaded_files or []))
     last_upload_names = tuple(st.session_state.get("upload_names", []))
-    if upload_names and upload_names != last_upload_names:
+    if load_samples:
+        sample_cases = _load_folder_preview_cases(sample_folder)
+        st.session_state["cases"] = sample_cases
+        st.session_state["upload_names"] = upload_names
+        if not sample_cases:
+            st.sidebar.warning("No bill images found under test/bills.")
+    elif upload_names and upload_names != last_upload_names:
         extracted = _extract_uploaded_cases(list(uploaded_files))
         if extracted:
             st.session_state["cases"] = extracted
         st.session_state["upload_names"] = upload_names
-    elif not uploaded_files and not st.session_state["cases"]:
-        st.session_state["cases"] = _load_cached_preview_cases()
-
-    if not uploaded_files:
-        folder_signature = str(Path(bills_folder).resolve()) if bills_folder else ""
-        last_folder_signature = str(st.session_state.get("folder_load_signature", ""))
-        if folder_signature and folder_signature != last_folder_signature:
-            folder_cases = _load_folder_preview_cases(bills_folder)
-            if folder_cases:
-                st.session_state["cases"] = folder_cases
-            st.session_state["folder_load_signature"] = folder_signature
 
     cases: list[tuple[str, ExtractionWrapper]] = st.session_state["cases"]
 
@@ -1463,7 +1460,12 @@ def main() -> None:
     else:
         st.session_state["selected_bill_name"] = None
         st.subheader("Cases")
-        st.info("No cases match the current filters.")
+        if not cases:
+            st.info(
+                "No bill cases yet. Upload one or more bill images to start."
+            )
+        else:
+            st.info("No cases match the current filters.")
 
     if selected_wrapper is not None:
         selected_bill_id = Path(selected_name).stem if selected_name else ""
@@ -1544,9 +1546,10 @@ def main() -> None:
             else:
                 _render_usage_chart(selected_wrapper, cases, selected_name or "")
     else:
-        st.info(
-            "Select a bill from the Cases table above to view details, checks, and AI replies."
-        )
+        if cases:
+            st.info(
+                "Select a bill from the Cases table above to view details, checks, and AI replies."
+            )
 
 
 if __name__ == "__main__":

@@ -2,12 +2,21 @@
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
 ![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B.svg)
 # Bill Helpdesk Assistant
-## Preview
-![Bill Helpdesk Assistant](demo/dashboard.png)
+## Demo
+
+[Watch the demo video](./demo/demo.mp4)
+
+What's shown (under 3 minutes):
+- Starting the app from the terminal
+- Uploading bills and viewing the case list and bill image
+- Extracted Level 1 details, bill checks, and case status
+- Live Q&A and a draft customer reply
+- Generating `level1.csv` and `level2.csv`
 
 <details>
 <summary>View more screenshots (Bill Checks & AI Reply)</summary>
 
+![Bill Helpdesk Assistant](demo/dashboard.png)
 ![Bill Checks](demo/bill-checks.png)
 ![AI Draft Reply](demo/ai-reply.png)
 
@@ -198,8 +207,12 @@ flowchart TD
 
 ## AI Usage Disclosure
 
-GitHub Copilot Agent Mode was used to implement and verify this project. OpenAI text generation is optional and is used only for configured text parsing and batched English Q&A. OCR is performed locally. No API key is committed, hardcoded, or required for offline preview.
+GitHub Copilot Agent Mode was used to implement, debug, and verify this project. All agent prompts and interaction histories are saved in the `trajectory/` folder.
 
-- Strict bill-grounding (answers strictly from extracted bill data + computed metrics; never guesses missing values).
-- Scope enforcement (politely refuses off-topic requests like coding, math, or unrelated questions).
-- Deterministic offline fallback (no crash if OPENAI_API_KEY is missing or rate-limited).
+OpenAI text generation is optional and is used only for configured text parsing and batched English Q&A. OCR is performed locally, and no API key is committed, hardcoded, or required for offline preview.
+
+- **Pure-Python math & checks:** The LLM is never used for arithmetic, totals, or trend forecasting—all calculations run deterministically in Python.
+- **Strict bill-grounding:** Answers are generated strictly from extracted bill data and computed metrics; missing values (such as unprinted bill-amount history) are never guessed.
+- **Scope enforcement:** Politely refuses off-topic requests such as coding, unrelated math, or general questions.
+- **Deterministic offline fallback:** Runs without crashing if `OPENAI_API_KEY` is missing or rate-limited.
+- **Human verification:** Generated outputs (`output/level1.csv` with 10 rows, `output/level2.csv` with 120 rows), unit tests, and live Streamlit Q&A flows were manually reviewed without hand-editing the CSVs.
