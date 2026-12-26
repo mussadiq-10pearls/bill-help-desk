@@ -410,3 +410,77 @@ Edit ONLY `source/core/extractor.py`.
    - Double-check that `bill_month` is extracted in `YYYY-MM` format whenever a billing month/date is visible in the OCR text.
 
 3. Run `python -m py_compile source/core/extractor.py` only.
+
+
+### 21. UX improvements
+Refactor the file upload and processing flow in the Streamlit app so uploading one or multiple bills never blocks the UI, each file becomes usable as soon as it finishes, and failed files can be retried individually:
+
+1. Create a small thread-safe background job manager (cached with `@st.cache_resource` so it persists across reruns):
+   - Use `concurrent.futures.ThreadPoolExecutor(max_workers=3)` for parallel LLM extraction, a `threading.Lock()` for job state updates, and a separate `ocr_lock = threading.Lock()` so only ONE OCR call runs at a time (preventing OCR thread crashes and CPU slowdown).
+   - Scope jobs strictly per browser session:
+     - Generate `session_id = st.session_state.setdefault("session_id", uuid.uuid4().hex)` on the main thread.
+     - Key jobs by `(session_id, file_hash)` and filter UI queries strictly by the current `session_id` so users never see each other's bills.
+     - Deduplicate by `(session_id, file_hash)` so normal Streamlit reruns never resubmit the same file twice.
+   - Support safe retries WITHOUT holding raw `file_bytes` in RAM forever:
+     - On upload, write `uploaded_file.getvalue()` to a temporary file path (e.g., inside `tempfile.gettempdir() / "bill_help_desk" / f"{file_hash}{ext}"`) on the main thread BEFORE submitting to the worker.
+     - Never pass Streamlit `UploadedFile` objects into threads, and never store `file_bytes` in the shared job dictionary.
+     - When a job reaches `"ready"`, delete its temp file if it's no longer needed (keep the temp file on `"error"` so `Retry` can re-run the exact same file without re-uploading).
+   - Store per-job state in a plain Python dict: `session_id`, `file_hash`, `filename`, `temp_path`, `status` (`"queued" | "ocr" | "extracting" | "ready" | "error"`), `step_label`, `progress` (`0.0` to `1.0`), `result`, `error`, `attempts` (int), and `updated_at`.
+   - Inside the worker (strictly pure Python — NO `st.*` or `st.session_state` calls inside the thread):
+     1. Check disk cache first (unless `force_retry=True`); if hit, jump straight to `"ready"` at `1.0` with the cached result.
+     2. Set status to `"ocr"`, `"Reading bill text..."`, `0.25`. Acquire `ocr_lock`, run OCR on `temp_path`, and release `ocr_lock` immediately after OCR completes.
+     3. Set status to `"extracting"`, `"Extracting charges & taxes..."`, `0.65`. Run LLM extraction in parallel (outside `ocr_lock`).
+     4. On success: set status to `"ready"`, `"Ready"`, `1.0`, save `result`, and remove `temp_path` if present.
+     5. On failure: set status to `"error"`, a short user-friendly error string, `1.0`, and keep `temp_path` so Retry works.
+   - Add a `retry_job(session_id, file_hash)` method on the job manager:
+     - Only allow retrying when status is `"error"` and `temp_path` still exists.
+     - Reset status to `"queued"`, `step_label="Queued for retry..."`, `progress=0.0`, `error=None`, increment `attempts`, and resubmit to the executor with `force_retry=True`.
+
+2. Update the Streamlit UI:
+   - Remove any blocking `st.spinner()` / synchronous `for` loop around OCR + LLM calls.
+   - On upload, save temp files and enqueue all new files for `session_id` immediately, then return control to the user.
+   - Wrap the upload progress / file status list in `@st.fragment(run_every=1)` (requires Streamlit >= 1.37; stop polling or render cleanly when no jobs are `"queued"`, `"ocr"`, or `"extracting"`):
+     - Show an overall progress bar (`ready_count + error_count` of `total_count`) for the current session only.
+     - For each file row, show the filename, status badge (`Queued`, `Reading text...`, `Extracting...`, `Ready`, `Error`), and action button:
+       - If `"ready"`: show an `Open` / `Review` button that sets `st.session_state["active_file_hash"] = file_hash` immediately (even while other files are still running).
+       - If `"error"`: show the short error reason and a per-file `Retry` button (`key=f"retry_{file_hash}"`) that calls `job_manager.retry_job(session_id, file_hash)` (and disables or notes if the temp file is missing so the user can re-upload).
+   - Keep the main bill view rendering `active_file_hash`, auto-selecting the first file that reaches `"ready"` if none is selected yet.
+
+3. Run `python -m py_compile` on all modified files.
+<hr>
+Fix the Streamlit fragment sync bug where the loading section stays visible and the results table does not appear until another file is uploaded.
+
+Root cause:
+`@st.fragment(run_every=1)` only reruns the fragment itself, not the full app script. When a background job finishes and transitions to `"ready"`, the outer page (which renders the results table and hides the loader) never reruns automatically.
+
+Make these targeted fixes:
+1. Inside the `@st.fragment(run_every=1)` progress/status block:
+   - Track which `file_hash` values were still processing (or not yet synced into the main UI) using a set in `st.session_state`, e.g., `st.session_state.setdefault("synced_ready_hashes", set())`.
+   - On each fragment tick, check for any session jobs whose status is now `"ready"` (or `"error"`) that are NOT in `synced_ready_hashes`.
+   - When new jobs finish:
+     - Add their hashes to `synced_ready_hashes`.
+     - If `st.session_state.get("active_file_hash")` is unset, set it to the first newly ready `file_hash`.
+     - Trigger a **full app rerun** with `st.rerun(scope="app")` so the outer page immediately shows the table and updates/hides the loader.
+2. Hide or collapse the loading section once no jobs are active:
+   - Compute `has_active_jobs = any(j["status"] in ("queued", "ocr", "extracting") for j in session_jobs)`.
+   - Only render the loading/progress bar section when `has_active_jobs` is `True`. When all jobs are `"ready"` (or `"error"`), hide the loader (optionally keep only a compact status summary or error/Retry rows if any failed).
+   - Also only enable polling (`run_every=1`) while `has_active_jobs` is `True` (or return early without triggering further reruns once all jobs are done).
+3. Ensure clicking a ready file's `Open` / `Review` button sets `st.session_state["active_file_hash"] = file_hash` AND calls `st.rerun(scope="app")` so the main table switches immediately.
+
+Run `python -m py_compile` on all modified files.
+<hr>
+Fix two issues in the Streamlit UI:
+
+1. Remove all `Open` / `Review` / `View` buttons from the loading/progress section:
+   - Keep the loading/progress section strictly for upload progress and status (filename + status badge/step label, plus a `Retry` button ONLY on `"error"` rows).
+   - Remove any button in the loading section that sets `active_file_hash` or switches the active bill. Selection should happen exclusively from the cases table.
+
+2. Fix cases table row selection so clicking a row works reliably and never gets reset or ignored:
+   - Give the cases table `st.dataframe` a stable `key` (e.g., `key="cases_table"`), `selection_mode="single-row"`, and `on_select="rerun"`.
+   - Read the selected row directly from the table's selection state (`event = st.dataframe(...)`, `selected_rows = event.selection.rows`).
+   - Map `selected_rows[0]` back to the exact `file_hash` using the same ordered list/DataFrame displayed in the table, and update `st.session_state["active_file_hash"]` from it.
+   - Make sure auto-selection ONLY runs when `st.session_state.get("active_file_hash")` is `None` (or points to a hash that no longer exists)—NEVER overwrite a user's selected row when another background job finishes or the fragment triggers `st.rerun(scope="app")`.
+   - Inside the `@st.fragment(run_every=1)` block, do NOT call `st.rerun(scope="app")` repeatedly once jobs are already in `synced_ready_hashes`, so background polling never interrupts the user's table click.
+   - Keep `has_active_jobs` hiding the loading section automatically once all jobs are `"ready"` or `"error"`.
+
+3. Run `python -m py_compile` on all modified files.
