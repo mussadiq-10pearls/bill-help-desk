@@ -17,35 +17,17 @@ The Bill Helpdesk Assistant is a Streamlit application for reviewing Pakistani e
 
 When both API key variables are absent, the app uses local OCR, cached JSON files when available, and bill-grounded precomputed answers. OCR and all Bill Checks remain API-key-free.
 
-## Python 3.12 Setup
+## Quick Start
 
-Run all setup commands from the project root:
-
-### Quick project commands
-
-Choose the option for your platform:
-
-**Windows (PowerShell):**
-
-```powershell
-.\run.ps1 setup
-.\run.ps1 run
-.\run.ps1 test
-.\run.ps1 validate
-```
-
-**macOS / Linux (Make):**
+From the project root, run:
 
 ```bash
-make setup
-make run
-make test
-make validate
+python start.py
 ```
 
-These helper commands assume you have already activated a virtual environment (see the manual setup below). `setup` installs the project dependencies and pytest and creates `source/.env` only if it does not already exist. `run`, `test`, and `validate` start the app, run the unit tests, or validate the submission CSVs.
+This cross-platform script creates `.venv` if needed, installs the project dependencies, creates `source/.env` from `source/.env.example` if needed, and starts the Streamlit app.
 
-### Manual setup
+## Manual Setup
 
 ### Windows (PowerShell)
 
