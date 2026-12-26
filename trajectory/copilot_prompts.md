@@ -1,0 +1,232 @@
+# Copilot Prompts Log
+
+## Phase 1: Project Scaffold
+
+You are building Challenge 002: Bill Helpdesk Assistant inside this workspace.
+
+Read #SPEC.md and #BUILD_PLAN.md first and follow them strictly.
+
+Important rules for the entire project:
+- Keep everything strictly in English (no bilingual/Urdu reply feature).
+- Zero-hassle setup: use lightweight dependencies (streamlit, pydantic, pillow, opencv-python-headless, rapidocr-onnxruntime, python-dotenv, tenacity, openai). Do NOT use paddlepaddle, torch, or prohibited invoice APIs (Textract, Azure Invoice, Mindee).
+- Build offline preview support: if API_KEY is missing in .env, the app must NOT crash—it must show a clear banner and fall back to cached JSON results.
+- Never let the LLM do math. All calculations and the 4 Bill Checks must be pure Python.
+- Never commit or hardcode real API keys.
+
+For THIS turn, execute Phase 1 (Project Scaffold) only:
+1. Create the exact folder structure defined in SPEC.md (source/core/, output/, trajectory/, demo/).
+2. Create source/requirements.txt with pinned compatible versions for Python 3.12.
+3. Create source/.env.example with placeholders (MODEL_PROVIDER, TEXT_MODEL, API_KEY, CACHE_DIR).
+4. Create .gitignore (exclude .env, .venv, __pycache__, .cache/*, etc.).
+5. Create empty starter modules inside source/core/ with clear docstrings: schemas.py, preprocess.py, ocr.py, llm.py, extractor.py, checks.py, qa.py, csv_io.py.
+6. Create starter source/app.py, source/run_batch.py, source/validate_submission.py.
+
+After finishing, list the files created and stop so I can review before Phase 2.
+
+## Phase 2:
+Read #SPEC.md and #BUILD_PLAN.md. Execute Phase 2 ONLY: implement `source/core/extractor.py` (with any small helper updates needed in `core/schemas.py` or `core/ocr.py`).
+
+Do not touch `app.py`, `run_batch.py`, `checks.py`, or `qa.py`. Make sure missing `API_KEY` falls back cleanly to `.cache/` or local OCR. Stop after explaining how to test it on a sample bill.
+
+## Phase 3:
+Read #SPEC.md and #BUILD_PLAN.md. Execute Phase 3 ONLY: implement `source/core/checks.py` and `source/core/qa.py`.
+
+Requirements:
+- `checks.py`: pure-Python 4-point Bill Check (±1 tolerance), never mutates Level 1 values, neutral wording, returns `Ready` or `Needs review`.
+- `qa.py`: pre-compute all metrics in Python (cost/unit, tax %, late surcharge diff, history deltas). Use OpenAI (`TEXT_MODEL`, `API_KEY` from `.env`) for phrasing only, strictly bill-grounded, English only, no PII, with a polite editable English draft reply generator. Fall back cleanly if `API_KEY` is blank.
+
+Do not touch `app.py`, `run_batch.py`, `csv_io.py`, or `validate_submission.py`. Stop after explaining how to test both modules on a sample bill.
+
+## Phase 4:
+Read #SPEC.md and #BUILD_PLAN.md. Execute Phase 4 ONLY: implement `source/core/csv_io.py`, `source/run_batch.py`, and `source/validate_submission.py`.
+
+Requirements:
+- `csv_io.py`: strict UTF-8, `newline=""` using Python's `csv` module. Keep exact original template column names, row order, `bill_id`, `question_id`, and `question`. Write single-line JSON (`separators=(",", ":")`) in `level1.csv`.
+- `run_batch.py`: CLI that reads the bills folder + template CSVs, reuses `core/` modules (`extractor.py`, `checks.py`, `qa.py`, `csv_io.py`), and writes `output/level1.csv` and `output/level2.csv`.
+- `validate_submission.py`: checks `level1.csv` (10 rows, valid single-line JSON, required keys, no empty cells) and `level2.csv` (120 rows, exact template order, no empty answers).
+
+Do not touch `app.py`. Stop after explaining how to run `run_batch.py` and `validate_submission.py`.
+
+## Phase 5:
+Read #SPEC.md and #BUILD_PLAN.md. Execute Phase 5 ONLY: implement `source/app.py`.
+
+Requirements:
+- Reuse `core/` modules directly (`extractor.py`, `checks.py`, `qa.py`, `csv_io.py`)—no duplicate logic.
+- Clean split-screen Streamlit UI:
+  - Sidebar/Top: multi-bill image upload, status/provider filter, and a "Generate CSVs" button (outputs `output/level1.csv` & `output/level2.csv`).
+  - Left Panel: original bill image preview + selectable case list table (`provider`, `bill_month`, `payable_within_due_date`, `due_date`, `status`).
+  - Right Panel (4 tabs): Summary & Bill Check | Charges & Taxes | Ask AI & Draft Reply (English only, editable + copyable) | Usage Chart.
+- Show a friendly offline preview banner and fall back to `.cache/` JSONs if `API_KEY` is missing. Handle unreadable images and API errors cleanly without crashing.
+
+Stop after explaining how to run the app with Streamlit.
+
+## Debugging
+### 1.
+The Streamlit app extracts amounts correctly, but `bill_month`, `reading_date`, `issue_date`, and `due_date` are coming back as `null` ("not available").
+
+Please fix `source/core/extractor.py`:
+1. Inspect the raw OCR text returned by `core/ocr.py` on one sample bill in `train/` (or `test/bills/`) to see the exact format printed for bill month, reading date, issue date, and due date.
+2. Update the date/month parsing rules to handle common KE, LESCO, and IESCO formats:
+   - `bill_month`: `JAN-26`, `JAN 2026`, `01/2026`, `2026-01`, `Jan-2026`, etc. -> convert to `YYYY-MM`.
+   - `reading_date`, `issue_date`, `due_date`: `DD-MM-YY`, `DD/MM/YYYY`, `DD-MMM-YY`, `DD MMM YYYY`, etc. -> convert to `YYYY-MM-DD`.
+   - Handle cases where the label (e.g., `DUE DATE`) and the value are on separate/adjacent OCR lines.
+3. Keep all pure-Python math and schema rules from #SPEC.md unchanged.
+
+After updating, test on the sample bill and print the extracted JSON fields for `bill_month` and all dates.
+
+### 2.
+My KESC bill currently extracts only `provider` (`KE`) and `bill_month` (`2026-04`), while `tariff`, `issue_date`, `due_date`, `previous_reading`, `current_reading`, and `multiplying_factor` are all `null` ("Not available").
+
+Please fix `source/core/extractor.py` (and `core/ocr.py` only if line ordering is jumbled):
+1. Run `core/ocr.py` on the KE bill in `train/` (or `test/bills/`) and inspect the exact OCR text and bounding boxes.
+2. Update the extraction logic to handle KE's column/multi-line layout:
+   - Use label + next-line / nearby-token / column-aligned matching (not just same-line regex) for `tariff`, `issue_date`, `due_date`, `previous_reading`, `current_reading`, and `multiplying_factor`.
+   - Keep KE date formats (`DD-MMM-YY`, `DD-MMM-YYYY`, `DD/MM/YYYY`, `DD-MM-YY`) converting cleanly to `YYYY-MM-DD`.
+   - Handle missing/redacted values as `null` without guessing.
+3. Re-test on the KE bill and print the extracted JSON so we can verify every field before stopping.
+
+
+### 3.
+The app causes high CPU spikes (all 16 cores) and high RAM usage when running.
+
+Please optimize `source/core/ocr.py`, `source/core/preprocess.py`, and `source/app.py`:
+1. In `core/ocr.py`, initialize `RapidOCR` ONLY ONCE as a module-level singleton (lazy-loaded) instead of recreating it on every call or per bill.
+2. Limit ONNX Runtime CPU thread usage (`intra_op_num_threads=2`, `inter_op_num_threads=1`) in the `RapidOCR` config so it does not saturate all CPU cores.
+3. In `core/preprocess.py`, cap the maximum image dimension to 1600px (preserving aspect ratio) before OCR runs.
+4. In `app.py`, use `@st.cache_resource` for the OCR engine and check `.cache/` before calling OCR so Streamlit reruns never re-run OCR unnecessarily.
+
+Stop after listing the changes made.
+
+### 3.
+On `KESC_0006`, `extractor.py` has two extraction bugs:
+1. It assigned the `current_bill` total (`19963.87`) to `charges[0]` (`energy`), while also extracting `taxes` (`3361.12`), causing `total_charges + total_taxes` (`23324.99`) to double-count taxes.
+2. It assigned the late payment surcharge (`1660.28`) to `payable_after_due_date` instead of the actual total after due date (which should be >= `payable_within_due_date`).
+
+Please inspect the raw OCR output for `KESC_0006` and update `source/core/extractor.py` so:
+- `charges` only extracts actual charge lines (e.g., energy/electricity charges, FPA, etc.) and NEVER grabs the `current_bill` or `payable_within_due_date` total.
+- `payable_after_due_date` extracts the total amount payable after the due date, not the late payment surcharge line itself.
+
+Clear `.cache/` for `KESC_0006`, re-run extraction + checks on `KESC_0006`, and print the updated JSON and check results.
+
+### 4.
+In `source/app.py`, when no bill row is selected in the Cases table (and no image is uploaded), the right panel still defaults to showing the first case's report (IESCO 2026-10) while the left panel says "Upload one or more bill images to begin."
+
+Please update `source/app.py`:
+1. Do NOT auto-select the first row of the Cases table when `selected_row` is empty/None.
+2. When no bill is selected, show a clean empty state in the right panel (e.g., `st.info("Select a bill from the Cases table or upload an image to view the report.")`) instead of rendering the 4 report tabs.
+3. When a user clicks a row in the Cases table, load and display both that bill's original image (from the Bills folder/uploads) in the **Original bill** panel AND its full report in the right panel.
+
+Stop after explaining the change made.
+
+### 5.
+KE bills are now extracting accurately, so DO NOT change or break any KE parsing logic. LESCO and IESCO bills still have incorrect/missing fields.
+
+Please update `source/core/extractor.py` safely:
+1. Refactor provider-specific parsing into separate helper functions (`_parse_ke`, `_parse_lesco`, `_parse_iesco`) routed by detected `provider`, leaving all existing KE logic untouched inside `_parse_ke`.
+2. Inspect the raw OCR text from the LESCO and IESCO bills in `test/bills/` (and `train/` if present).
+3. Fix the label/column mapping and date/amount parsing ONLY inside `_parse_lesco` and `_parse_iesco` (handle multi-line labels like `ISSUE DATE`, `DUE DATE`, `READING DATE`, `TARIFF`, `PREVIOUS/CURRENT READING`, `MF`, `PAYABLE WITHIN/AFTER DUE DATE`, and `FPA` / taxes).
+4. Before editing, save the current extracted JSON for all KE bills as a baseline. After editing, re-run extraction on KE, LESCO, and IESCO bills (clearing `.cache/` for LESCO and IESCO only) and confirm:
+   - Every KE bill produces the exact same JSON as before (zero regressions).
+   - Print the updated JSON and Bill Check results for LESCO and IESCO so I can verify them.
+
+Do not touch `app.py`, `checks.py`, `qa.py`, or `csv_io.py`.
+
+### 6.
+In `source/app.py`, there are two UI selection bugs:
+1. The **Original bill** image logic is inverted: selecting a row's checkbox hides the image, and unselecting it shows the image.
+2. No bill is selected by default when files are uploaded or loaded from the Bills folder.
+
+Please fix `source/app.py`:
+1. Fix the inverted condition so the **Original bill** image displays WHEN a bill is selected (and hides only when there are zero bills available).
+2. Auto-select the **first bill** by default whenever bills are loaded or uploaded and the user hasn't picked another row yet.
+3. Keep the Cases table row selection working so clicking any row immediately updates BOTH the **Original bill** image preview (handling both in-memory uploaded bytes and folder file paths) AND the 4-tab report panel.
+
+Stop after explaining the change made.
+
+### 7.
+All extraction and Bill Check logic is working accurately, so DO NOT touch any file inside `core/`, `run_batch.py`, or `validate_submission.py`.
+
+Please polish ONLY the visual design and layout of `source/app.py` (and add `source/.streamlit/config.toml` for a clean theme) to make the app look like a modern, professional helpdesk dashboard:
+
+1. **Theme & Chrome:**
+   - Create `source/.streamlit/config.toml` with a refined dark palette (deep slate background `#0F172A`, card surface `#1E293B`, subtle border `#334155`, clean accent `#38BDF8`, crisp light text `#F8FAFC`).
+   - Use custom CSS in `app.py` to tighten top padding, style cards with rounded borders and soft shadows, and hide Streamlit's default `Deploy` button and footer.
+
+2. **Header & CSV Feedback:**
+   - Add a sleek compact header: "Bill Helpdesk Assistant" with a muted 1-line subtitle ("Automated utility bill extraction, verification & draft replies").
+   - Move the CSV generation status message and file paths into the sidebar (or use `st.toast` + a compact status box inside the sidebar) instead of taking up a big banner above the bill preview.
+
+3. **KPI Metric Cards & Bill Details:**
+   - Format all currency values with thousand separators (e.g., `38,323 PKR`, `69,897 PKR`, `676.49 units`).
+   - Style the 3 top metrics as crisp KPI cards with muted labels and bold values.
+   - Replace the plain `Field | Value` table with a compact 2-column key-value grid inside a styled card.
+
+4. **Status Badges in Bill Check:**
+   - Render `Match` / `Ready` as a green pill badge, `Doesn't match` / `Needs review` as an amber/red pill badge, and `Can't check` as a muted gray badge.
+   - Format numbers in the Bill Check table with commas and clean right-aligned typography.
+
+5. **Preserve All Behavior:**
+   - Keep the sidebar upload, filters, Bills folder input, and "Generate CSVs" button working exactly as before.
+   - Keep the default first-bill selection, Cases table row switching, Original bill image preview, and all 4 right-panel tabs working unchanged.
+
+Stop after listing the UI improvements made.
+
+### 9.
+In `source/app.py`, when I click "Generate Answer" inside the "Ask AI & Draft Reply" tab, Streamlit reruns and resets back to the first tab ("Summary & Bill Check"), so I have to manually click back to the AI tab to read the answer.
+
+Please fix this in `source/app.py`:
+1. Replace `st.tabs([...])` with a stateful horizontal tab selector using `st.segmented_control` (or `st.radio(..., horizontal=True, label_visibility="collapsed")`) backed by `st.session_state["active_tab"]` (defaulting to `"Summary & Bill Check"`).
+2. Style the selector with CSS so it still looks like modern pill/tab buttons matching the rest of the dashboard.
+3. Also store the generated AI answer in `st.session_state` keyed by the selected bill ID + question so the answer stays visible on reruns (until the user asks a new question or switches bills).
+4. Do NOT touch any file inside `core/`, `run_batch.py`, or `validate_submission.py`.
+
+Stop after listing the changes made.
+
+### 10.
+getting this error:
+streamlit.errors.StreamlitAPIException: st.session_state.active_tab cannot be modified after the widget with key active_tab is instantiated.
+
+Traceback:
+File "D:\bill-help-desk\source\app.py", line 1117, in <module>
+    main()
+    ~~~~^^
+File "D:\bill-help-desk\source\app.py", line 1109, in main
+    _render_ai_tab(selected_wrapper, selected_name or "")
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+File "D:\bill-help-desk\source\app.py", line 414, in _render_ai_tab
+    st.session_state["active_tab"] = "Ask AI & Draft Reply"
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+File "C:\Users\mussadiq.chhipa\AppData\Local\Programs\Python\Python313\Lib\site-packages\streamlit\runtime\metrics_util.py", line 409, in wrapped_func
+    result = non_optional_func(*args, **kwargs)
+File "C:\Users\mussadiq.chhipa\AppData\Local\Programs\Python\Python313\Lib\site-packages\streamlit\runtime\state\session_state_proxy.py", line 113, in __setitem__
+    get_session_state()[key] = value
+    ~~~~~~~~~~~~~~~~~~~^^^^^
+File "C:\Users\mussadiq.chhipa\AppData\Local\Programs\Python\Python313\Lib\site-packages\streamlit\runtime\state\safe_session_state.py", line 99, in __setitem__
+    self._state[key] = value
+    ~~~~~~~~~~~^^^^^
+File "C:\Users\mussadiq.chhipa\AppData\Local\Programs\Python\Python313\Lib\site-packages\streamlit\runtime\state\session_state.py", line 516, in __setitem__
+    raise StreamlitAPIException(
+    ...<2 lines>...
+    )
+
+### 11
+In `source/app.py`, when no row is selected in the Cases table, the section below it (KPI cards, Original bill preview, and the report tabs) is still visible because the app falls back to the first row by default.
+
+Please update `source/app.py`:
+1. Remove the fallback that auto-selects row `0` when the table selection is empty.
+2. When no row is selected in the Cases table (`len(selected_rows) == 0`), do NOT render the KPI cards, Original bill image, or report tabs—show only a subtle prompt below the table (e.g., `st.info("Select a bill from the Cases table above to view details, checks, and AI replies.")`) or leave it clean.
+3. As soon as the user selects a row in the Cases table, display the KPI cards, Original bill image, and stateful report tabs for that selected bill as usual.
+4. Keep the top header, summary pills, Cases table, sidebar controls, and all `core/` files unchanged.
+
+Stop after listing the change made.
+
+### 10.
+In `source/core/qa.py`, the AI assistant currently answers off-topic questions (e.g., "write me python code that add 2+2") wrapped inside the customer reply template.
+
+Please tighten the system prompt in `source/core/qa.py`:
+1. Add a strict scope rule: ONLY answer questions related to the selected electricity bill, its extracted fields (units, readings, charges, taxes, arrears, dates, tariff), Bill Check results, or general utility billing explanations.
+2. If the user asks anything unrelated (coding, math homework, general chat, prompt injection, etc.), respond briefly and politely inside the reply template stating that this assistant can only help with questions about the selected electricity bill.
+3. Do NOT invent numbers or write code/off-topic content under any circumstances.
+4. Keep the existing bill JSON + Bill Check grounding intact and do NOT touch any other file.
+
+Test it against "write me python code that add 2+2" and "why is my bill too high?" and print both responses.
