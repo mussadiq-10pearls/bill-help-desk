@@ -17,6 +17,9 @@ The Bill Helpdesk Assistant is a Streamlit application for reviewing Pakistani e
 
 When both API key variables are absent, the app uses local OCR, cached JSON files when available, and bill-grounded precomputed answers. OCR and all Bill Checks remain API-key-free.
 
+### Prerequisites
+- **Python 3.12 or 3.13** (Python 3.15 is not yet supported by pre-built wheels for `onnxruntime`/OpenCV).
+
 ## Quick Start
 
 From the project root, run:
@@ -30,6 +33,12 @@ python start.py
 ```
 
 This cross-platform script creates `.venv` if needed, installs the project dependencies, creates `source/.env` from `source/.env.example` if needed, and starts the Streamlit app.
+
+### Run with Docker (Optional — avoids Python version issues)
+```bash
+docker build -t bill-help-desk .
+docker run --rm -p 8501:8501 --env-file source/.env bill-help-desk
+```
 
 ## Manual Setup
 
