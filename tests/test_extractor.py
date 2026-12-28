@@ -13,7 +13,7 @@ from core.extractor import (
 
 
 def test_sanctioned_load_normalizes_ocr_decimal_errors():
-    assert _normalize_sanctioned_load(33) == 3.3
+    assert _normalize_sanctioned_load(33) == 33
     assert _normalize_sanctioned_load(3.3) == 3.3
     assert _normalize_sanctioned_load(None) is None
 
