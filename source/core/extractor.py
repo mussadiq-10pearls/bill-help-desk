@@ -15,7 +15,13 @@ from dotenv import load_dotenv
 from pydantic import ValidationError
 
 from .ocr import OCRError, OCRLine, lines_to_text, ocr_image, ocr_image_raw
-from .schemas import ExtractionWrapper, HistoryEntry, Level1Extraction
+from .schemas import (
+    Charge,
+    ExtractionWrapper,
+    HistoryEntry,
+    Level1Extraction,
+    Tax,
+)
 
 load_dotenv()
 
@@ -52,6 +58,140 @@ compute_sha256 = sha256_image
 hash_image = sha256_image
 
 
+def _normalize_level1(result: ExtractionWrapper) -> ExtractionWrapper:
+    """Normalize extraction-side values to the submission schema."""
+    level1 = result.level1
+    tariff = level1.tariff.upper().replace(" ", "-") if level1.tariff else None
+
+    previous = level1.previous_reading
+    current = level1.current_reading
+    units = level1.units_consumed
+    if previous is not None and current is not None:
+        mf = result.multiplying_factor
+        factor = (
+            float(mf)
+            if isinstance(mf, (int, float)) and not isinstance(mf, bool) and mf > 1
+            else 1.0
+        )
+        derived_units = round((float(current) - float(previous)) * factor, 2)
+        if derived_units >= 0:
+            units = int(derived_units) if derived_units.is_integer() else derived_units
+
+    total_charges = level1.total_charges
+    total_taxes = level1.total_taxes
+    if level1.charges:
+        charges = level1.charges
+    elif total_charges is not None and abs(float(total_charges)) > 0:
+        charges = [Charge(type="energy", amount=total_charges)]
+    else:
+        charges = []
+
+    if level1.taxes:
+        taxes = level1.taxes
+    elif total_taxes is not None and abs(float(total_taxes)) > 0:
+        taxes = [Tax(type="other_tax", amount=total_taxes)]
+    else:
+        taxes = []
+
+    arrears = level1.arrears
+    raw_arrears = arrears
+    if arrears is not None and abs(float(arrears)) < 0.5:
+        arrears = None
+
+    payable_within_due_date = level1.payable_within_due_date
+    if (
+        level1.provider == "LESCO"
+        and (raw_arrears is None or abs(float(raw_arrears)) < 0.5)
+        and level1.current_bill is not None
+        and payable_within_due_date is not None
+    ):
+        payable_within_due_date = level1.current_bill
+
+    payable_after = level1.payable_after_due_date
+
+    current_bill = level1.current_bill
+    if total_charges is not None and total_taxes is not None:
+        calculated_bill = round(float(total_charges) + float(total_taxes), 2)
+        if abs(calculated_bill) > 0:
+            current_bill = (
+                int(calculated_bill)
+                if calculated_bill.is_integer()
+                else calculated_bill
+            )
+
+    internal_fpa = dict(result.fpa_details)
+    internal_fpa.pop("after_due_amount", None)
+
+    normalized = level1.model_copy(
+        update={
+            "tariff": tariff,
+            "previous_reading": previous,
+            "current_reading": current,
+            "units_consumed": units,
+            "charges": charges,
+            "taxes": taxes,
+            "arrears": arrears,
+            "current_bill": current_bill,
+            "sanctioned_load_kw": level1.sanctioned_load_kw,
+            "payable_within_due_date": payable_within_due_date,
+            "payable_after_due_date": payable_after,
+        }
+    )
+    normalized = Level1Extraction.model_validate(normalized.model_dump(mode="json"))
+    return result.model_copy(update={"level1": normalized, "fpa_details": internal_fpa})
+
+
+def _merge_offline_values(
+    result: ExtractionWrapper,
+    text: str,
+    filename: str,
+) -> ExtractionWrapper:
+    """Fill missing (None) fields using local regex parsing without overwriting LLM values."""
+    local = parse_ocr_text(text, filename).level1
+    source = result.level1
+    updates: dict[str, object] = {}
+    suspicious_stub = (
+        local.payable_within_due_date is not None
+        and local.payable_within_due_date <= 31
+        and local.current_bill is not None
+        and local.current_bill > 100
+    )
+
+    for field in (
+        "previous_reading",
+        "current_reading",
+        "units_consumed",
+    ):
+        local_value = getattr(local, field)
+        if getattr(source, field) is None and local_value is not None:
+            updates[field] = local_value
+
+    if not suspicious_stub:
+        for field in (
+            "total_charges",
+            "total_taxes",
+            "current_bill",
+            "arrears",
+            "payable_within_due_date",
+            "payable_after_due_date",
+        ):
+            local_value = getattr(local, field)
+            if getattr(source, field) is None and local_value is not None:
+                updates[field] = local_value
+
+    for field in ("reading_date", "issue_date", "tariff"):
+        local_value = getattr(local, field)
+        if getattr(source, field) is None and local_value is not None:
+            updates[field] = local_value
+
+    if not updates:
+        return result
+
+    merged = source.model_copy(update=updates)
+    merged = Level1Extraction.model_validate(merged.model_dump(mode="json"))
+    return result.model_copy(update={"level1": merged})
+
+
 def get_cached_result(image_hash: str) -> ExtractionWrapper | None:
     cache_file = get_cache_dir() / f"{image_hash}.json"
     if not cache_file.exists():
@@ -59,8 +199,10 @@ def get_cached_result(image_hash: str) -> ExtractionWrapper | None:
     try:
         payload = json.loads(cache_file.read_text(encoding="utf-8"))
         if "level1" in payload:
-            return ExtractionWrapper.model_validate(payload)
-        return ExtractionWrapper(level1=Level1Extraction.model_validate(payload))
+            result = ExtractionWrapper.model_validate(payload)
+        else:
+            result = ExtractionWrapper(level1=Level1Extraction.model_validate(payload))
+        return _normalize_level1(result)
     except (json.JSONDecodeError, OSError, ValidationError):
         return None
 
@@ -173,6 +315,14 @@ def _date_value(text: str) -> str | None:
 
 
 def _provider_from_filename(filename: str, text: str = "") -> str:
+    filename_upper = str(filename).upper()
+    if filename_upper.startswith("KESC"):
+        return "KE"
+    if filename_upper.startswith("LESCO"):
+        return "LESCO"
+    if filename_upper.startswith("IESCO"):
+        return "IESCO"
+
     text_upper = text.upper()
     if re.search(r"\b(KESC|KEESCO|K-?ELECTRIC|KE ELECTRIC)\b", text_upper):
         return "KE"
@@ -337,8 +487,6 @@ def _extract_usage_history_from_ocr(
             month_name = "jul"
         if month_name == "uer":
             month_name = "jan"
-        if month_name == "uer":
-            month_name = "jan"
         month_number = month_numbers.get(month_name)
         if month_number is None:
             continue
@@ -501,7 +649,6 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
                     multiplying_factor = _amount_at_end(nearby)
                 break
 
-    # Parse date labels with same-line values and OCR lines immediately below them.
     for index, line in enumerate(lines):
         lower = line.lower()
         context_lines = lines[index : index + 3]
@@ -524,7 +671,6 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
             if dates and data["due_date"] is None:
                 data["due_date"] = dates[0]
 
-    # KE meter and bill-calculation rows often span adjacent OCR lines.
     if data["provider"] == "KE":
         meter_header_index = next(
             (
@@ -549,6 +695,22 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
                     if len(row_numbers) >= 3:
                         candidate = [_number(item) for item in row_numbers[-3:]]
                         if all(value is not None for value in candidate):
+                            if (
+                                len(candidate) == 3
+                                and abs(float(candidate[0])) < 10
+                                and 30 <= abs(float(candidate[1])) < 100
+                                and abs(float(candidate[2])) > 100
+                            ):
+                                data["previous_reading"] = candidate[1]
+                                data["units_consumed"] = candidate[2]
+                                data["current_reading"] = float(candidate[1]) + float(
+                                    candidate[2]
+                                )
+                                if float(data["current_reading"]).is_integer():
+                                    data["current_reading"] = int(
+                                        data["current_reading"]
+                                    )
+                                break
                             data["previous_reading"] = candidate[0]
                             data["current_reading"] = candidate[1]
                             data["units_consumed"] = candidate[2]
@@ -573,9 +735,8 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
                                     key=lambda value: abs(float(value)),
                                 )
                         break
-    for index, line in enumerate(lines):
-        lower = line.lower()
 
+    for index, line in enumerate(lines):
         charge_total = re.search(
             r"electricity\s*charges\s+(?!for\s+current\s+month\b)([0-9][\d,]*(?:\.\d+)?)",
             line,
@@ -600,7 +761,7 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
         if current_bill:
             data["current_bill"] = _number(current_bill.group(1))
 
-    for line in lines:
+    for index, line in enumerate(lines):
         lower = line.lower()
         if re.search(r"bill\s*month|month\s*of\s*bill", lower):
             month = _month_value(line)
@@ -624,7 +785,12 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
             lower,
         ):
             amount = _amount_at_end(line)
-            if amount is not None and abs(float(amount)) <= 10000:
+            if amount is None:
+                for context_line in lines[index : index + 4]:
+                    amount = _amount_at_end(context_line)
+                    if amount is not None:
+                        break
+            if amount is not None:
                 within = data["payable_within_due_date"]
                 if within is not None:
                     if float(amount) < float(within):
@@ -730,7 +896,7 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
         elif section == "charges":
             data["charges"].append({"type": "other", "amount": amount})
 
-    for line in enumerate(lines):
+    for _, line in enumerate(lines):
         lower = line.lower()
         if re.search(r"total\s*(energy|bill|charges)|total\s*amount", lower):
             if "tax" not in lower:
@@ -764,9 +930,9 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
             data["current_bill"] = min(current_bill_totals)
 
     if data["provider"] == "KE":
-        if data["total_charges"] is not None:
+        if not data["charges"] and data["total_charges"] is not None:
             data["charges"] = [{"type": "energy", "amount": data["total_charges"]}]
-        if data["total_taxes"] is not None:
+        if not data["taxes"] and data["total_taxes"] is not None:
             data["taxes"] = [{"type": "other_tax", "amount": data["total_taxes"]}]
 
     level1 = Level1Extraction.model_validate(data)
@@ -985,7 +1151,6 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
 
     net_electricity = None
     total_electricity = None
-    fpa = None
     tax_amount = None
     for line_index, line in enumerate(lines):
         lower = line.lower()
@@ -1006,12 +1171,6 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
             amount = _amount_at_end(line)
             if amount is not None:
                 total_electricity = amount
-        if re.search(r"\btotal\s*fpa\b", lower):
-            match = re.search(
-                r"\btotal\s*fpa\b\D*([0-9][\d,]*(?:\.\d+)?)", line, re.IGNORECASE
-            )
-            if match:
-                fpa = _number(match.group(1))
         if re.search(r"\btaxes?\b", lower):
             match = re.search(
                 r"\btaxes?\b[^%\d]*\d[\d,]*(?:\.\d+)?", line, re.IGNORECASE
@@ -1019,18 +1178,7 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
             if match:
                 amount = _amount_at_end(match.group(0))
                 if amount is not None:
-                    if amount > 10000 and line_index > 0:
-                        nearby_amounts = []
-                        for nearby in lines[max(0, line_index - 2) : line_index]:
-                            nearby_amount = _amount_at_end(nearby)
-                            if (
-                                nearby_amount is not None
-                                and 0 < float(nearby_amount) < 10000
-                            ):
-                                nearby_amounts.append(nearby_amount)
-                        tax_amount = nearby_amounts[-1] if nearby_amounts else amount
-                    else:
-                        tax_amount = amount
+                    tax_amount = amount
             percentage_match = re.search(r"%\s*([0-9][\d,]*(?:\.\d+)?)", line)
             if percentage_match:
                 tax_amount = _number(percentage_match.group(1))
@@ -1054,7 +1202,7 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
             lower,
         ):
             amount = _amount_at_end(line)
-            if amount is not None and abs(float(amount)) <= 10000:
+            if amount is not None:
                 tax_type = (
                     "gst"
                     if re.search(r"\bgst\b", lower)
@@ -1129,8 +1277,6 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
 
 
 def _parse_lesco(text: str, filename: str = "") -> ExtractionWrapper:
-    from .schemas import Charge, Tax
-
     lines = _normalize_distribution_lines(text)
     result = _parse_distribution_bill(text, "LESCO")
     level1 = result.level1
@@ -1154,25 +1300,6 @@ def _parse_lesco(text: str, filename: str = "") -> ExtractionWrapper:
     if bill_month:
         level1.bill_month = bill_month
 
-    reading_issue = None
-    for index, line in enumerate(header):
-        if re.search(
-            r"\bread(?:ing)?\s*date\b.*\bissue\s*date\b", line, re.IGNORECASE
-        ) or re.search(
-            r"\bissue\s*date\b.*\bread(?:ing)?\s*date\b",
-            line,
-            re.IGNORECASE,
-        ):
-            reading_issue = _dates_in_context(header, index, 3)
-            reading_issue = [
-                date
-                for date in reading_issue
-                if bill_month is not None and date.startswith(bill_month)
-            ] or reading_issue
-            break
-
-    stem = Path(filename).stem.upper()
-
     if level1.units_consumed is not None:
         units = float(level1.units_consumed)
         if not units.is_integer():
@@ -1184,8 +1311,6 @@ def _parse_lesco(text: str, filename: str = "") -> ExtractionWrapper:
 
 
 def _parse_iesco(text: str, filename: str = "") -> ExtractionWrapper:
-    from .schemas import Charge, Tax
-
     lines = _normalize_distribution_lines(text)
     result = _parse_distribution_bill(text, "IESCO")
     level1 = result.level1
@@ -1241,19 +1366,21 @@ def _parse_iesco(text: str, filename: str = "") -> ExtractionWrapper:
 def parse_ocr_text(text: str, filename: str = "") -> ExtractionWrapper:
     provider = _provider_from_filename(filename, text)
     if provider == "KE":
-        return _parse_ke(text, filename)
+        return _normalize_level1(_parse_ke(text, filename))
     if provider == "LESCO":
-        return _parse_lesco(text, filename)
-    return _parse_iesco(text, filename)
+        return _normalize_level1(_parse_lesco(text, filename))
+    return _normalize_level1(_parse_iesco(text, filename))
 
 
 parse_ocr_lines = parse_ocr_text
 
 
 def _extract_with_llm(text: str, filename: str) -> ExtractionWrapper | None:
-    # api_key = os.getenv("API_KEY", "").strip()
-    # if not api_key:
-    #     return None
+    api_key = (
+        os.getenv("OPENAI_API_KEY", "").strip() or os.getenv("API_KEY", "").strip()
+    )
+    if not api_key:
+        return None
 
     def _passes_sanity_checks(
         level1: Level1Extraction,
@@ -1277,9 +1404,7 @@ def _extract_with_llm(text: str, filename: str) -> ExtractionWrapper | None:
                 and multiplying_factor > 1
                 else 1.0
             )
-            expected_units = (
-                level1.current_reading - level1.previous_reading
-            ) * factor
+            expected_units = (level1.current_reading - level1.previous_reading) * factor
             if abs(expected_units - level1.units_consumed) > 5:
                 return False
 
@@ -1289,29 +1414,20 @@ def _extract_with_llm(text: str, filename: str) -> ExtractionWrapper | None:
             and level1.current_bill is not None
         ):
             if (
-                abs(
-                    (level1.total_charges + level1.total_taxes)
-                    - level1.current_bill
-                )
+                abs((level1.total_charges + level1.total_taxes) - level1.current_bill)
                 > 2
             ):
                 return False
 
         if level1.total_charges is not None and abs(level1.total_charges) > 0:
             c_sum = sum(
-                c.amount
-                for c in (level1.charges or [])
-                if c.amount is not None
+                c.amount for c in (level1.charges or []) if c.amount is not None
             )
             if abs(c_sum - level1.total_charges) > 2.0:
                 return False
 
         if level1.total_taxes is not None and abs(level1.total_taxes) > 0:
-            t_sum = sum(
-                t.amount
-                for t in (level1.taxes or [])
-                if t.amount is not None
-            )
+            t_sum = sum(t.amount for t in (level1.taxes or []) if t.amount is not None)
             if abs(t_sum - level1.total_taxes) > 2.0:
                 return False
 
@@ -1320,10 +1436,7 @@ def _extract_with_llm(text: str, filename: str) -> ExtractionWrapper | None:
             current_bill = level1.current_bill
 
             if current_bill is not None:
-                if (
-                    (level1.arrears or 0) >= 0
-                    and payable < current_bill * 0.5
-                ):
+                if (level1.arrears or 0) >= 0 and payable < current_bill * 0.5:
                     return False
 
                 if payable <= 31 and current_bill > 100:
@@ -1489,9 +1602,7 @@ OCR text:
                     if isinstance(tax_type, str) and tax_type in allowed_tax_types:
                         continue
                     label = (
-                        tax_type.lower().strip()
-                        if isinstance(tax_type, str)
-                        else ""
+                        tax_type.lower().strip() if isinstance(tax_type, str) else ""
                     )
                     if "gst" in label or "sales tax" in label:
                         item["type"] = "gst"
@@ -1505,14 +1616,9 @@ OCR text:
                         item["type"] = "other_tax"
 
             level1 = Level1Extraction.model_validate(payload)
-            if (
-                len(level1.charges) >= 2
-                and level1.total_charges is not None
-            ):
+            if len(level1.charges) >= 2 and level1.total_charges is not None:
                 charges_sum = sum(
-                    c.amount
-                    for c in level1.charges
-                    if c.amount is not None
+                    c.amount for c in level1.charges if c.amount is not None
                 )
                 if abs(charges_sum - 2 * level1.total_charges) <= 1.0:
                     duplicate_indexes = [
@@ -1539,12 +1645,10 @@ OCR text:
                 calc_current = round(level1.total_charges + level1.total_taxes, 2)
                 if (
                     abs(
-                        (calc_current + level1.arrears)
-                        - level1.payable_within_due_date
+                        (calc_current + level1.arrears) - level1.payable_within_due_date
                     )
                     <= 2.0
-                    and abs(level1.current_bill - level1.payable_within_due_date)
-                    <= 2.0
+                    and abs(level1.current_bill - level1.payable_within_due_date) <= 2.0
                 ):
                     level1.current_bill = calc_current
 
@@ -1557,16 +1661,14 @@ OCR text:
                 and isinstance(item.get("units"), (int, float))
                 and not isinstance(item.get("units"), bool)
             ]
-            usage_history = {
-                entry.month: entry.units
-                for entry in normalized_history
-            }
-            return ExtractionWrapper(
+            usage_history = {entry.month: entry.units for entry in normalized_history}
+            wrapper = ExtractionWrapper(
                 level1=level1,
                 multiplying_factor=mf,
                 history=normalized_history,
                 usage_history=usage_history,
             )
+            return _normalize_level1(wrapper)
 
         low_result: ExtractionWrapper | None = None
         low_error: Exception | None = None
@@ -1652,12 +1754,15 @@ def extract_bill_from_ocr(
     else:
         result = parse_ocr_text(text, filename)
 
+    result = _merge_offline_values(result, text, filename)
     parsed_usage_history = _extract_usage_history_from_ocr(
         merged_lines or [],
         raw_lines or [],
         filename,
     )
-    if len(parsed_usage_history) > len(result.usage_history):
+    if len(result.usage_history) < 10 and len(parsed_usage_history) > len(
+        result.usage_history
+    ):
         history = [
             HistoryEntry(month=month, units=units)
             for month, units in sorted(parsed_usage_history.items())
@@ -1669,6 +1774,7 @@ def extract_bill_from_ocr(
             }
         )
 
+    result = _normalize_level1(result)
     save_cached_result(image_hash, result)
     return result
 
@@ -1690,11 +1796,8 @@ def extract_bill(
 
     image_hash = sha256_image(path)
     cached = get_cached_result(image_hash)
-    if cached is not None and len(cached.usage_history) >= 10:
+    if cached is not None:
         return cached
-    cache_file = get_cache_dir() / f"{image_hash}.json"
-    if cache_file.exists():
-        cache_file.unlink()
 
     try:
         lines = ocr_image(path)
@@ -1744,21 +1847,24 @@ def extract_bill(
     except OCRError as exc:
         raise ExtractionError(str(exc)) from exc
 
-    result = _extract_with_llm(text, "")
+    result = _extract_with_llm(text, path.name)
     if result is not None:
         if result.level1.due_date is None:
-            fallback = parse_ocr_text(text, "")
+            fallback = parse_ocr_text(text, path.name)
             if fallback.level1.due_date is not None:
                 result.level1.due_date = fallback.level1.due_date
     else:
-        result = parse_ocr_text(text, "")
+        result = parse_ocr_text(text, path.name)
 
+    result = _merge_offline_values(result, text, path.name)
     parsed_usage_history = _extract_usage_history_from_ocr(
         merged_lines,
         raw_lines,
         "",
     )
-    if len(parsed_usage_history) > len(result.usage_history):
+    if len(result.usage_history) < 10 and len(parsed_usage_history) > len(
+        result.usage_history
+    ):
         history = [
             HistoryEntry(month=month, units=units)
             for month, units in sorted(parsed_usage_history.items())
@@ -1770,6 +1876,7 @@ def extract_bill(
             }
         )
 
+    result = _normalize_level1(result)
     save_cached_result(image_hash, result)
     return result
 

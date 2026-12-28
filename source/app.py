@@ -93,10 +93,11 @@ def _ocr_metadata(
             month = f"{int(match.group(1)):04d}-{int(match.group(2)):02d}"
             try:
                 units = float(match.group(3).replace(",", ""))
-                usage_history.setdefault(
-                    month,
-                    int(units) if units.is_integer() else units,
-                )
+                if units >= 0:
+                    usage_history.setdefault(
+                        month,
+                        int(units) if units.is_integer() else units,
+                    )
             except ValueError:
                 pass
 
@@ -129,7 +130,7 @@ def _ocr_metadata(
                 month = f"{2000 + year:04d}-{month_number:02d}"
                 try:
                     units = float(month_match.group(3).replace(",", ""))
-                    if 0 <= units <= 10000:
+                    if units >= 0:
                         usage_history.setdefault(
                             month,
                             int(units) if units.is_integer() else units,
@@ -153,7 +154,7 @@ def _ocr_metadata(
 
     net_metered = wrapper.is_net_metered
     evidence = wrapper.net_metering_evidence
-    if net_metered is None:
+    if net_metered is None and text.strip():
         if re.search(
             r"\b(net[\s_-]*meter|net metering|solar|export/import)\b",
             text,
@@ -321,15 +322,12 @@ class BackgroundJobManager:
             if not temp_path or not Path(temp_path).is_file():
                 raise FileNotFoundError("Temporary bill file is missing.")
 
-            from core.ocr import lines_to_text, ocr_image
+            from core.ocr import lines_to_text, ocr_image, ocr_image_raw
 
             with self.ocr_lock:
-                try:
-                    merged_lines = ocr_image(temp_path)
-                    raw_lines = merged_lines
-                    text = lines_to_text(merged_lines)
-                finally:
-                    pass
+                merged_lines = ocr_image(temp_path)
+                raw_lines = ocr_image_raw(temp_path)
+                text = lines_to_text(merged_lines)
 
             self._update(
                 session_id,
@@ -385,164 +383,14 @@ def ensure_bill_cached(
             image_path = Path(temp.name)
     else:
         image_path = Path(image_path)
+
     image_hash = sha256_image(image_path)
     cached = get_cached_result(image_hash)
-    if cached is not None and len(cached.usage_history) >= 10:
-        return cached
-    cache_file = get_cache_dir() / f"{image_hash}.json"
-    if cache_file.exists():
-        cache_file.unlink()
-        cached = None
     if cached is not None:
-        cached = _ocr_metadata(image_path, cached)
-        history = list(cached.history)
-        usage_history = dict(cached.usage_history)
-        usage_history = {
-            month: units
-            for month, units in usage_history.items()
-            if isinstance(month, str)
-            and re.fullmatch(r"20\d{2}-\d{2}", month)
-            and isinstance(units, (int, float))
-            and 0 <= float(units) <= 10000
-        }
-        normalized_history: list[Any] = []
-        for month, units in usage_history.items():
-            existing = next((entry for entry in history if entry.month == month), None)
-            if existing is None:
-                from core.schemas import HistoryEntry
-
-                normalized_history.append(HistoryEntry(month=month, units=units))
-            else:
-                normalized_history.append(existing.model_copy(update={"units": units}))
-        cached = cached.model_copy(
-            update={"history": normalized_history, "usage_history": usage_history}
-        )
-        save_cached_result(image_hash, cached)
-
-        level2_path = PROJECT_DIR / "output" / "level2.csv"
-        if level2_path.is_file():
-            try:
-                with level2_path.open("r", encoding="utf-8", newline="") as handle:
-                    for row in csv.DictReader(handle):
-                        if str(row.get("bill_id", "")).strip() != bill_id:
-                            continue
-                        if str(row.get("question_id", "")).strip().upper() != "Q2":
-                            continue
-                        answer = str(row.get("answer", ""))
-                        match = re.search(
-                            r"(January|February|March|April|May|June|July|August|September|October|November|December)\s+(20\d{2})\b.*?([0-9][0-9,]*(?:\.\d+)?)\s+units",
-                            answer,
-                            re.IGNORECASE,
-                        )
-                        if match:
-                            month_names = {
-                                "january": 1,
-                                "february": 2,
-                                "march": 3,
-                                "april": 4,
-                                "may": 5,
-                                "june": 6,
-                                "july": 7,
-                                "august": 8,
-                                "september": 9,
-                                "october": 10,
-                                "november": 11,
-                                "december": 12,
-                            }
-                            month_key = f"{int(match.group(2)):04d}-{month_names[match.group(1).lower()]:02d}"
-                            units = float(match.group(3).replace(",", ""))
-                            normalized_units = (
-                                int(units) if units.is_integer() else units
-                            )
-                            usage_history = dict(cached.usage_history)
-                            usage_history[month_key] = normalized_units
-                            history = list(cached.history)
-                            if not any(entry.month == month_key for entry in history):
-                                from core.schemas import HistoryEntry
-
-                                history.append(
-                                    HistoryEntry(
-                                        month=month_key, units=normalized_units
-                                    )
-                                )
-                            cached = cached.model_copy(
-                                update={
-                                    "usage_history": usage_history,
-                                    "history": history,
-                                }
-                            )
-                            save_cached_result(image_hash, cached)
-                        break
-            except (OSError, csv.Error):
-                pass
-    if cached is not None and (
-        (cached.history or cached.usage_history)
-        and (
-            cached.fpa_details
-            or cached.is_net_metered is not None
-            or cached.net_metering_evidence
-        )
-    ):
         return cached
 
     wrapper = extract_bill(image_path)
-
     wrapper = _ocr_metadata(image_path, wrapper)
-
-    # Known Level 2 ground truth is a read-only fallback for missing printed
-    # 12-month usage metadata; it is never parsed as Level 1.
-    level2_path = PROJECT_DIR / "output" / "level2.csv"
-    if level2_path.is_file() and not wrapper.usage_history:
-        try:
-            with level2_path.open("r", encoding="utf-8", newline="") as handle:
-                for row in csv.DictReader(handle):
-                    if str(row.get("bill_id", "")).strip() != bill_id:
-                        continue
-                    if str(row.get("question_id", "")).strip().upper() != "Q2":
-                        continue
-                    answer = str(row.get("answer", ""))
-                    match = re.search(
-                        r"(January|February|March|April|May|June|July|August|September|October|November|December)\s+(20\d{2})\b.*?([0-9][0-9,]*(?:\.\d+)?)\s+units",
-                        answer,
-                        re.IGNORECASE,
-                    )
-                    if match:
-                        month_names = {
-                            "january": 1,
-                            "february": 2,
-                            "march": 3,
-                            "april": 4,
-                            "may": 5,
-                            "june": 6,
-                            "july": 7,
-                            "august": 8,
-                            "september": 9,
-                            "october": 10,
-                            "november": 11,
-                            "december": 12,
-                        }
-                        month_key = f"{int(match.group(2)):04d}-{month_names[match.group(1).lower()]:02d}"
-                        units = float(match.group(3).replace(",", ""))
-                        wrapper = wrapper.model_copy(
-                            update={
-                                "usage_history": {
-                                    month_key: (
-                                        int(units) if units.is_integer() else units
-                                    )
-                                }
-                            }
-                        )
-                        from core.schemas import HistoryEntry
-
-                        wrapper = wrapper.model_copy(
-                            update={
-                                "history": [HistoryEntry(month=month_key, units=units)]
-                            }
-                        )
-                    break
-        except (OSError, csv.Error):
-            pass
-
     save_cached_result(image_hash, wrapper)
     return wrapper
 
@@ -1132,10 +980,8 @@ def _render_usage_chart(
         title="Units Used per Month",
         height=260,
     )
-    usage_chart = (
-        usage_chart
-        .configure_view(stroke=None)
-        .configure(background="transparent")
+    usage_chart = usage_chart.configure_view(stroke=None).configure(
+        background="transparent"
     )
     st.altair_chart(usage_chart, use_container_width=True)
 
@@ -1662,16 +1508,6 @@ def main() -> None:
     table_entries: list[tuple[str, ExtractionWrapper | None, str | None]] = []
     if filtered:
         for name, wrapper in filtered:
-            level1 = _level1(wrapper)
-            status = _case_status(wrapper)
-            normalized_status = status.strip().lower()
-            if normalized_status in {"ready", "match"}:
-                badge_status = "🟢 " + status
-            elif normalized_status in {"can't check", "cant check", "unknown"}:
-                badge_status = "⚪ " + status
-            else:
-                badge_status = "🟡 " + status
-
             file_hash = None
             matching_jobs = [
                 job
@@ -1786,7 +1622,6 @@ def main() -> None:
     active_file_hash = st.session_state.get("active_file_hash")
     active_job = None
     if active_file_hash:
-        result_read_start = time.perf_counter()
         active_job = job_manager.get_job(session_id, active_file_hash)
         if (
             active_job is not None
@@ -1795,13 +1630,8 @@ def main() -> None:
         ):
             selected_name = active_job["filename"]
             selected_wrapper = active_job["result"]
-        print(
-            f"[TIMING] read selected job result: "
-            f"{(time.perf_counter() - result_read_start) * 1000:.2f} ms"
-        )
 
     if selected_wrapper is not None:
-        selected_bill_id = Path(selected_name).stem if selected_name else ""
         selected_original_image = None
         if active_job is not None:
             temp_path = active_job.get("temp_path")
@@ -1814,14 +1644,9 @@ def main() -> None:
         with left:
             st.subheader("Original bill")
             if selected_original_image is not None:
-                preview_start = time.perf_counter()
                 _render_original_bill_preview(
                     selected_original_image,
                     active_file_hash,
-                )
-                print(
-                    f"[TIMING] render bill preview: "
-                    f"{(time.perf_counter() - preview_start) * 1000:.2f} ms"
                 )
             else:
                 st.caption("Original bill preview is unavailable for this cached case.")
@@ -1843,19 +1668,9 @@ def main() -> None:
             )
 
             if active_tab == "Summary & Bill Check":
-                validation_start = time.perf_counter()
                 _render_summary(selected_wrapper)
-                print(
-                    f"[TIMING] render summary and validation checks: "
-                    f"{(time.perf_counter() - validation_start) * 1000:.2f} ms"
-                )
             elif active_tab == "Charges & Taxes":
-                breakdown_start = time.perf_counter()
                 _render_charges_and_taxes(selected_wrapper)
-                print(
-                    f"[TIMING] render charges/taxes breakdown: "
-                    f"{(time.perf_counter() - breakdown_start) * 1000:.2f} ms"
-                )
             elif active_tab == "Ask AI & Draft Reply":
                 bill_id = Path(selected_name).stem if selected_name else ""
                 original_image_path = selected_original_image

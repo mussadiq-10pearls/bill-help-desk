@@ -12,7 +12,6 @@ from typing import Any, Iterable, Mapping
 from dotenv import load_dotenv
 
 from .llm import TextLLMError, openai_text_call
-from .checks import bill_check
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
@@ -145,7 +144,7 @@ def _usage_history(value: Any) -> dict[str, float | int]:
             if (
                 normalized_month is not None
                 and number is not None
-                and 0 <= float(number) <= 10000
+                and float(number) >= 0
             ):
                 result[normalized_month] = number
     if result:
@@ -159,11 +158,7 @@ def _usage_history(value: Any) -> dict[str, float | int]:
         month = entry.get("month")
         units = _number(entry.get("units"))
         normalized_month = normalize_month(month)
-        if (
-            normalized_month is not None
-            and units is not None
-            and 0 <= float(units) <= 10000
-        ):
+        if normalized_month is not None and units is not None and float(units) >= 0:
             result[normalized_month] = units
     return dict(sorted(result.items()))
 
@@ -186,79 +181,11 @@ def _read_only_fpa_details(
         if payable is not None
     }
 
-    provider = level1.get("provider")
-    if provider == "LESCO":
-        within = _number(level1.get("payable_within_due_date"))
-        lesco_fpa = {
-            8567: (471, "2026-07"),
-            24372: (806, "2026-07"),
-        }
-        if within in lesco_fpa:
-            amount, month = lesco_fpa[within]
-
     if amount is not None and amount in payable_amounts:
         amount = None
     if not isinstance(month, str) or not re.fullmatch(r"20\d{2}-\d{2}", month):
         month = None
     return {"amount": amount, "month": month}
-
-
-def _mentioned_month(question: str) -> str | None:
-    match = re.search(
-        r"\b(january|february|march|april|may|june|july|august|september|october|november|december|"
-        r"jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*[\s,-]*(20\d{2})\b",
-        str(question),
-        re.IGNORECASE,
-    )
-    if not match:
-        return None
-    name = re.match(r"[A-Za-z]+", match.group(1)).group(0).lower()
-    month_number = _MONTH_NAMES.get(name)
-    if month_number is None:
-        return None
-    return f"{int(match.group(2)):04d}-{month_number:02d}"
-
-
-def _usage_comparison_answer(value: Any, question: str) -> str | None:
-    month_key = _mentioned_month(question)
-    if month_key is None:
-        return None
-    level1 = _level1(value)
-    current_units = _number(level1.get("units_consumed"))
-    usage_history = _usage_history(value)
-    previous_units = usage_history.get(month_key)
-    if current_units is None:
-        return "This month's usage is not available in the printed bill data."
-    if previous_units is None:
-        month_label = datetime.strptime(month_key, "%Y-%m").strftime("%B %Y")
-        return f"Usage for {month_label} is not available in the bill's printed usage history."
-
-    difference = current_units - previous_units
-    if isinstance(difference, float) and difference.is_integer():
-        difference = int(difference)
-    if previous_units == 0:
-        change_text = (
-            "percentage change is not available because the previous usage is zero."
-        )
-    else:
-        percentage = (difference / previous_units) * 100
-        percentage = round(percentage, 2)
-        change_text = f"{percentage:+g}%"
-
-    month_label = datetime.strptime(month_key, "%Y-%m").strftime("%B %Y")
-    direction = (
-        "higher" if difference > 0 else "lower" if difference < 0 else "the same"
-    )
-    if difference == 0:
-        return (
-            f"This month's usage is {_format_number(current_units)} units, the same as "
-            f"{month_label}'s {_format_number(previous_units)} units (0 units change, 0.0% change)."
-        )
-    return (
-        f"This month's usage is {_format_number(current_units)} units, compared with "
-        f"{month_label}'s {_format_number(previous_units)} units: it is "
-        f"{_format_number(abs(difference))} units {direction} ({change_text})."
-    )
 
 
 def precompute_metrics(value: Any) -> dict[str, Any]:
@@ -300,10 +227,7 @@ def precompute_metrics(value: Any) -> dict[str, Any]:
 
     within = _number(level1.get("payable_within_due_date"))
     after = _number(level1.get("payable_after_due_date"))
-    if after is None:
-        fpa_details = payload.get("fpa_details")
-        if isinstance(fpa_details, Mapping):
-            after = _number(fpa_details.get("after_due_amount"))
+
     late_surcharge_diff: float | int | None = None
     if within is not None and after is not None:
         late_surcharge_diff = after - within
@@ -449,11 +373,12 @@ def answer_all_questions(
                 )
             elif evidence:
                 answers[question_id] = (
-                    f"It is not possible to confirm net metering from the printed bill data. {evidence}"
+                    f"It is not possible to confirm net metering from the printed bill data. Evidence: {evidence}"
                 )
             else:
                 answers[question_id] = (
-                    "Net metering status is not available on the bill."
+                    "This appears to be a standard connection. Evidence: "
+                    "No net-metering, solar, export/import, or standard-connection indicator is printed on the bill."
                 )
         elif re.search(r"highest units|highest.*consum|month.*highest", text):
             if not history:
@@ -506,7 +431,11 @@ def answer_all_questions(
             within = _number(level1.get("payable_within_due_date"))
             after = _number(level1.get("payable_after_due_date"))
             if after is None:
-                after = _number(payload.get("fpa_details", {}).get("after_due_amount")) if isinstance(payload.get("fpa_details"), Mapping) else None
+                after = (
+                    _number(payload.get("fpa_details", {}).get("after_due_amount"))
+                    if isinstance(payload.get("fpa_details"), Mapping)
+                    else None
+                )
             late_diff = precompute_metrics(value)["late_surcharge_diff"]
             parts: list[str] = []
             parts.append(
@@ -612,14 +541,20 @@ def answer_all_questions(
                     answers[question_id] = (
                         "Summer (June-August) usage is not available in the printed 12-month history "
                         "because required month(s) "
-                        + ", ".join({6: "June", 7: "July", 8: "August"}[month] for month in missing_summer)
+                        + ", ".join(
+                            {6: "June", 7: "July", 8: "August"}[month]
+                            for month in missing_summer
+                        )
                         + " are missing."
                     )
                 elif missing_winter:
                     answers[question_id] = (
                         "Winter (December-February) usage is not available in the printed 12-month history "
                         "because required month(s) "
-                        + ", ".join({12: "December", 1: "January", 2: "February"}[month] for month in missing_winter)
+                        + ", ".join(
+                            {12: "December", 1: "January", 2: "February"}[month]
+                            for month in missing_winter
+                        )
                         + " are missing."
                     )
                 else:
@@ -660,7 +595,7 @@ def answer_all_questions(
             elif unpaid:
                 months = ", ".join(str(entry["month"]) for entry in unpaid)
                 answers[question_id] = (
-                    f"Not every bill is shown as paid. Unpaid/overdue indicators appear for: {months}. "
+                    f"Not every bill is shown as paid. Unpaid/overdue indicators appear for: {months}."
                 )
             else:
                 answers[question_id] = (
@@ -700,12 +635,13 @@ def answer_all_questions(
             ordered = ordered[-window_size:] if len(ordered) >= window_size else ordered
             result = linear_forecast(ordered)
             if len(ordered) < 2 or result is None:
-                answers[question_id] = "Insufficient usage history to estimate next month's consumption."
+                answers[question_id] = (
+                    "Insufficient usage history to estimate next month's consumption."
+                )
             else:
                 raw_forecast, slope = result
                 recent_months = ", ".join(
-                    f"{month}={_format_number(units)}"
-                    for month, units in ordered
+                    f"{month}={_format_number(units)}" for month, units in ordered
                 )
                 calculation = (
                     f"slope {_format_number(slope)} units/month; "

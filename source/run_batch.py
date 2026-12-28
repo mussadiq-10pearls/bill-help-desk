@@ -90,6 +90,10 @@ def process_batch(
         bill_id = str(template_row.get("bill_id", "")).strip()
         if not bill_id:
             raise ValueError(f"Level 1 template row {index + 1} has an empty bill_id")
+        print(
+            f"[{index + 1}/{len(level1_rows)}] Processing {bill_id}...",
+            flush=True,
+        )
 
         image = _match_image(bill_id, images)
         if image is None and index < len(images):
@@ -106,6 +110,7 @@ def process_batch(
             wrapper = extract_bill(image)
         except ExtractionError as exc:
             raise RuntimeError(f"Could not extract bill {bill_id}: {exc}") from exc
+        print(f"[{index + 1}/{len(level1_rows)}] Extracted {bill_id}", flush=True)
 
         wrappers.append(wrapper)
         bill_questions = {
@@ -120,6 +125,10 @@ def process_batch(
             bill_questions if bill_questions else None,
         )
         bill_check(wrapper)
+        print(
+            f"[{index + 1}/{len(level1_rows)}] Completed {bill_id}",
+            flush=True,
+        )
 
     output_path = Path(output_dir)
     level1_path = write_level1_csv(
