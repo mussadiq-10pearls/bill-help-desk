@@ -535,3 +535,42 @@ Replace the large `if/elif` chain inside `answer_all_questions()` with small, we
 2. Run `python -c "from core.qa import answer_all_questions, draft_reply, get_last_llm_error, precompute_metrics"` to confirm zero import errors.
 3. If there are existing tests for `qa.py`, run them and confirm they all pass.
 4. Confirm with `git diff --stat` that only `core/qa.py` was modified.
+
+<hr>
+Fix a general `history` extraction bug where the LLM sometimes puts PKR bill/payment amounts into `units`, leaves `bill_amount` as `null`, and only returns a few rows instead of the full 12-month history table.
+
+Strict anti-hardcoding / integrity rules:
+1. Do NOT hardcode any bill IDs, months, unit numbers, or PKR amounts anywhere in prompts, code, or fallback logic. The fix must work generally for any unseen KE, IESCO, or LESCO bill.
+2. Do NOT modify any Level 1 output fields, `output/level1.csv`, or unrelated normalization/UI code.
+3. Only update the `history` extraction instructions in the LLM prompt in `source/core/extractor.py` (and, if helpful, add a general, bill-agnostic sanity check for `history` only).
+4. Do NOT clear the entire `.cache/`; only delete the cache file for the affected bill when re-testing.
+
+What to clarify in the `history` prompt section (in general terms):
+- Keep `units` (kWh consumption) and `bill_amount` (PKR) strictly separate. Never place a monetary bill amount, payment amount, or payable total into `units` while leaving `bill_amount` as `null`.
+- Extract every printed row from the 12-month history table (up to 12 months), not just the most recent 2–3 months.
+- If a row's OCR text clearly shows a monetary amount but the corresponding `units` value is unreadable or missing, set `units` to `null` rather than copying the monetary amount into `units`.
+- Do not infer, fabricate, or substitute bar-chart labels or current-bill totals for history rows.
+
+General sanity check (optional, only if needed):
+- Never silently invent or replace a history value with a guessed number. Only flag or null out an obviously swapped/invalid value using general rules (e.g., if `bill_amount` is `null` and a row's `units` exactly matches `payable_within_due_date` or `payable_after_due_date` while `units_consumed` is much smaller).
+
+After editing, re-run only the affected bill from scratch (keeping the rest of `.cache/` intact) and print its updated `history` array so I can verify the extraction itself improved.
+<hr>
+Add a general, bill-agnostic vision-LLM fallback for `history` extraction ONLY when the extracted `history` is incomplete. Do NOT hardcode any bill IDs, provider names, months, or numbers.
+
+Strict constraints:
+1. Do NOT modify any Level 1 output fields, `output/level1.csv`, or unrelated UI/normalization code.
+2. Do NOT clear the entire `.cache/`—only update the `history` field for bills that trigger the fallback (keep existing healthy `level1` and `history` cache entries untouched).
+
+Trigger condition (general):
+- Trigger the vision-LLM `history`-only pass ONLY if:
+  - `len(history) < 4`, OR
+  - fewer than half of the entries have non-null `units` (e.g., `sum(e.units is not None for e in history) * 2 < len(history)`).
+
+What the vision-LLM `history` call should do:
+- Pass the actual bill image directly to the vision model.
+- Ask ONLY for the `history` JSON array (`month` as `YYYY-MM`, `units` in kWh, `bill_amount` in PKR or null, `payment` in PKR or null).
+- Explicitly instruct it to read graphical usage bar charts (month axis + kWh printed on/above each bar), keep PKR billing/payment tables strictly separate from `units`, and cross-check any `FCA : <Mon-YY>` line if present.
+- Run the existing `_sanitize_history_entries` guard on the result before saving back to cache.
+
+After implementing, test ONLY on the 5 incomplete bills (`KESC_0002`, `KESC_0003`, `KESC_0005`, `KESC_0006`, `LESCO_0002`) by triggering the history-only refresh (do NOT re-run Level 1 on them or touch the other 5 healthy bills), and print the summary (`rows`, `units_ok`, sample) for all 10 bills.

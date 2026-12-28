@@ -235,7 +235,19 @@ def get_cached_result(image_hash: str) -> ExtractionWrapper | None:
             result = ExtractionWrapper.model_validate(payload)
         else:
             result = ExtractionWrapper(level1=Level1Extraction.model_validate(payload))
-        return _normalize_level1(result)
+        result = _normalize_level1(result)
+        history = _sanitize_history_entries(
+            [entry.model_dump(mode="json") for entry in result.history],
+            result.level1,
+        )
+        usage_history = {
+            entry.month: entry.units
+            for entry in history
+            if entry.units is not None
+        }
+        return result.model_copy(
+            update={"history": history, "usage_history": usage_history}
+        )
     except (json.JSONDecodeError, OSError, ValidationError):
         return None
 
@@ -257,6 +269,70 @@ def save_cached_result(image_hash: str, result: ExtractionWrapper) -> Path:
 
 
 save_cached = save_cached_result
+
+
+def _history_needs_fallback(history: Iterable[HistoryEntry]) -> bool:
+    entries = list(history)
+    if len(entries) < 4:
+        return True
+    units_count = sum(entry.units is not None for entry in entries)
+    return units_count * 2 < len(entries)
+
+
+def refresh_history_from_image(
+    image_path: str | Path,
+) -> ExtractionWrapper:
+    """Refresh only incomplete history from the actual bill image."""
+    path = Path(image_path)
+    if not path.is_file():
+        raise ExtractionError(f"Bill image not found: {path}")
+
+    image_hash = sha256_image(path)
+    result = get_cached_result(image_hash)
+    if result is None:
+        raise ExtractionError("No cached Level 1 result is available for history refresh")
+
+    if not _history_needs_fallback(result.history):
+        return result
+
+    from .llm import VisionLLMError, openai_vision_history_call
+
+    try:
+        response_text = openai_vision_history_call(path)
+    except VisionLLMError as exc:
+        print(f"[history vision fallback failed] {exc}", flush=True)
+        return result
+    if not response_text:
+        return result
+
+    try:
+        cleaned = response_text.strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+            cleaned = re.sub(r"\s*```$", "", cleaned)
+        payload = json.loads(cleaned)
+        if isinstance(payload, dict):
+            payload = payload.get("history", [])
+        if not isinstance(payload, list):
+            return result
+
+        history = _sanitize_history_entries(payload, result.level1)
+        usage_history = {
+            entry.month: entry.units
+            for entry in history
+            if entry.units is not None
+        }
+        refreshed = result.model_copy(
+            update={"history": history, "usage_history": usage_history}
+        )
+        save_cached_result(image_hash, refreshed)
+        return refreshed
+    except (
+        json.JSONDecodeError,
+        ValidationError,
+        VisionLLMError,
+    ):
+        return result
 
 
 def _number(text: str) -> float | int | None:
@@ -296,6 +372,42 @@ def _normalize_sanctioned_load(value: float | int | None) -> float | int | None:
     if number <= 0 or number > 1000:
         return None
     return int(number) if number.is_integer() else round(number, 2)
+
+
+def _sanitize_history_entries(
+    history: Iterable[object],
+    level1: Level1Extraction,
+) -> list[HistoryEntry]:
+    """Null obvious history units/bill swaps without guessing replacement values."""
+    consumed = level1.units_consumed
+
+    normalized: list[HistoryEntry] = []
+    for item in history:
+        if not isinstance(item, dict):
+            continue
+        month = item.get("month")
+        if not isinstance(month, str) or not month.strip():
+            continue
+
+        units = item.get("units")
+        bill_amount = item.get("bill_amount")
+        if (
+            units is not None
+            and isinstance(units, (int, float))
+            and not isinstance(units, bool)
+            and bill_amount is None
+            and isinstance(consumed, (int, float))
+            and not isinstance(consumed, bool)
+            and abs(float(consumed)) > 0
+            and abs(float(units)) >= abs(float(consumed)) * 10
+        ):
+            units = None
+
+        try:
+            normalized.append(HistoryEntry.model_validate({**item, "units": units}))
+        except ValidationError:
+            continue
+    return normalized
 
 
 def _extract_sanctioned_load(lines: Iterable[str]) -> float | int | None:
@@ -1605,6 +1717,15 @@ History extraction is mandatory. Extract every printed 12-month row from the IES
 Return history as a complete JSON array with exactly one object per printed month:
 {{"month":"YYYY-MM","units":<numeric units>,"bill_amount":<numeric PKR bill amount or null>}}.
 For IESCO/LESCO/KE layouts, bill_amount is the bill amount shown beside that month's units.
+Keep units (kWh consumption) and bill_amount (PKR) strictly separate. Never place a monetary bill amount,
+payment amount, payable total, or due-date total into units. Never put units into bill_amount unless the
+row explicitly prints a bill amount there. If the OCR clearly shows a monetary amount beside a month but
+the corresponding units are unreadable, missing, or clearly do not belong to the units column, set units
+to null rather than copying the monetary amount. Do not silently replace or guess a swapped value.
+If bill_amount is null and a row's units exactly matches a payable-within-due-date or payable-after-due-date
+amount while units_consumed is much smaller, that is an obviously invalid units/bill swap: set units to
+null instead of retaining the monetary amount. This check is for history only and must never guess or
+fabricate a replacement.
 Strip commas and currency symbols; never return strings containing commas or PKR.
 Preserve the month/year printed on the image. Do not infer, relabel, or shift a month unless that month
 is printed in text. If a cell is truly blank/redacted/unreadable, use null for that cell.
@@ -1764,16 +1885,12 @@ OCR text:
                 ):
                     level1.current_bill = calc_current
 
-            normalized_history = [
-                HistoryEntry.model_validate(item)
-                for item in history
-                if isinstance(item, dict)
-                and isinstance(item.get("month"), str)
-                and item["month"].strip()
-                and isinstance(item.get("units"), (int, float))
-                and not isinstance(item.get("units"), bool)
-            ]
-            usage_history = {entry.month: entry.units for entry in normalized_history}
+            normalized_history = _sanitize_history_entries(history, level1)
+            usage_history = {
+                entry.month: entry.units
+                for entry in normalized_history
+                if entry.units is not None
+            }
             wrapper = ExtractionWrapper(
                 level1=level1,
                 multiplying_factor=mf,
@@ -1886,6 +2003,18 @@ def extract_bill_from_ocr(
             }
         )
 
+    history = _sanitize_history_entries(
+        [entry.model_dump(mode="json") for entry in result.history],
+        result.level1,
+    )
+    usage_history = {
+        entry.month: entry.units
+        for entry in history
+        if entry.units is not None
+    }
+    result = result.model_copy(
+        update={"history": history, "usage_history": usage_history}
+    )
     result = _normalize_level1(result)
     save_cached_result(image_hash, result)
     return result
@@ -1909,7 +2038,7 @@ def extract_bill(
     image_hash = sha256_image(path)
     cached = get_cached_result(image_hash)
     if cached is not None:
-        return cached
+        return refresh_history_from_image(path)
 
     try:
         lines = ocr_image(path)
@@ -1988,9 +2117,21 @@ def extract_bill(
             }
         )
 
+    history = _sanitize_history_entries(
+        [entry.model_dump(mode="json") for entry in result.history],
+        result.level1,
+    )
+    usage_history = {
+        entry.month: entry.units
+        for entry in history
+        if entry.units is not None
+    }
+    result = result.model_copy(
+        update={"history": history, "usage_history": usage_history}
+    )
     result = _normalize_level1(result)
     save_cached_result(image_hash, result)
-    return result
+    return refresh_history_from_image(path)
 
 
 extract_level1 = lambda image_path: extract_bill(image_path).level1

@@ -86,6 +86,13 @@ def _retry_job_from_progress(
     synced.discard(file_hash)
     job_manager.retry_job(session_id, file_hash)
 
+
+def _start_csv_generation(bills_folder: str) -> None:
+    st.session_state["csv_generation_running"] = True
+    st.session_state["csv_generation_status"] = "Generating CSV..."
+    st.session_state["csv_generation_kind"] = "info"
+    st.session_state["csv_generation_folder"] = bills_folder
+
 @st.fragment(run_every=1)
 def _render_upload_progress(
     job_manager: BackgroundJobManager,
@@ -441,6 +448,9 @@ def render_app() -> None:
     session_id = st.session_state.setdefault("session_id", uuid.uuid4().hex)
     st.session_state.setdefault("active_file_hash", None)
     st.session_state.setdefault("active_batch_hashes", set())
+    st.session_state.setdefault("csv_generation_status", None)
+    st.session_state.setdefault("csv_generation_kind", None)
+    st.session_state.setdefault("csv_generation_running", False)
     job_manager = get_background_job_manager()
     _get_cached_ocr_engine()
     inject_styles()
@@ -470,8 +480,51 @@ def render_app() -> None:
             "Bills folder",
             value=str(default_folder) if default_folder is not None else "",
         )
-        if st.button("Generate CSVs", use_container_width=True):
-            _batch_generate(bills_folder)
+        csv_generation_running = bool(
+            st.session_state.get("csv_generation_running", False)
+        )
+        st.button(
+            "Generate CSVs",
+            use_container_width=True,
+            disabled=csv_generation_running,
+            on_click=_start_csv_generation,
+            args=(bills_folder,),
+            key="generate_csvs_button",
+        )
+
+        csv_status = st.session_state.get("csv_generation_status")
+        csv_status_kind = st.session_state.get("csv_generation_kind")
+        if csv_status_kind == "success" and csv_status:
+            st.sidebar.success(csv_status)
+        elif csv_status_kind == "error" and csv_status:
+            st.sidebar.error(csv_status)
+        elif csv_generation_running and csv_status:
+            st.sidebar.info(csv_status)
+
+        if csv_generation_running:
+            try:
+                with st.spinner("Generating CSV..."):
+                    success = _batch_generate(
+                        st.session_state.get("csv_generation_folder", bills_folder)
+                    )
+                if success:
+                    st.session_state["csv_generation_status"] = (
+                        "Done - CSV files generated successfully."
+                    )
+                    st.session_state["csv_generation_kind"] = "success"
+                else:
+                    st.session_state["csv_generation_status"] = (
+                        "CSV generation failed. Check the folder and try again."
+                    )
+                    st.session_state["csv_generation_kind"] = "error"
+            except Exception as exc:
+                st.session_state["csv_generation_status"] = (
+                    f"CSV generation failed: {exc}"
+                )
+                st.session_state["csv_generation_kind"] = "error"
+            finally:
+                st.session_state["csv_generation_running"] = False
+                st.rerun(scope="app")
 
     if "cases" not in st.session_state:
         st.session_state["cases"] = []

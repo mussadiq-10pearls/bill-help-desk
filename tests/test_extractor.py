@@ -7,9 +7,12 @@ if str(SOURCE_DIR) not in sys.path:
 
 from core.extractor import (
     _extract_explicit_arrears,
+    _history_needs_fallback,
     _normalize_sanctioned_load,
     parse_ocr_text,
 )
+
+from core.schemas import HistoryEntry
 
 
 def test_sanctioned_load_normalizes_ocr_decimal_errors():
@@ -30,3 +33,20 @@ def test_ke_ocr_extracts_sanctioned_load_decimal():
         "KESC_TEST.png",
     )
     assert parsed.level1.sanctioned_load_kw == 3.3
+
+
+def test_history_fallback_trigger_is_general():
+    short_history = [HistoryEntry(month=f"2026-{month:02d}", units=100) for month in range(1, 4)]
+    assert _history_needs_fallback(short_history)
+
+    low_units = [
+        HistoryEntry(month=f"2026-{month:02d}", units=(100 if month <= 2 else None))
+        for month in range(1, 7)
+    ]
+    assert _history_needs_fallback(low_units)
+
+    healthy_history = [
+        HistoryEntry(month=f"2026-{month:02d}", units=100)
+        for month in range(1, 5)
+    ]
+    assert not _history_needs_fallback(healthy_history)

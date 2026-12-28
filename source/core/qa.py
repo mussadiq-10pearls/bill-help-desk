@@ -326,17 +326,11 @@ def _answer_net_metered(payload: Mapping[str, Any]) -> str:
     is_net_metered = payload.get("is_net_metered")
     evidence = payload.get("net_metering_evidence")
     if is_net_metered is True:
-        return (
-            f"This is a net-metered (solar) connection. Evidence: {evidence or 'a solar or net-metering indicator is printed on the bill'}."
-        )
+        return f"This is a net-metered (solar) connection. Evidence: {evidence or 'a solar or net-metering indicator is printed on the bill'}."
     if is_net_metered is False:
-        return (
-            f"This appears to be a standard connection. Evidence: {evidence or 'no solar or net-metering indicator is printed on the bill'}."
-        )
+        return f"This appears to be a standard connection. Evidence: {evidence or 'no solar or net-metering indicator is printed on the bill'}."
     if evidence:
-        return (
-            f"It is not possible to confirm net metering from the printed bill data. Evidence: {evidence}"
-        )
+        return f"It is not possible to confirm net metering from the printed bill data. Evidence: {evidence}"
     return (
         "This appears to be a standard connection. Evidence: "
         "No net-metering, solar, export/import, or standard-connection indicator is printed on the bill."
@@ -347,38 +341,49 @@ def _answer_highest_usage(history: dict[str, float | int]) -> str:
     if not history:
         return "The 12-month usage history is not available on this bill."
     month, units = max(history.items(), key=lambda item: item[1])
-    return (
-        f"{_month_label(month)} had the highest consumption: {_format_number(units)} units."
-    )
+    return f"{_month_label(month)} had the highest consumption: {_format_number(units)} units."
 
 
 def _answer_fpa(payload: Mapping[str, Any], level1: Mapping[str, Any]) -> str:
     fpa = _read_only_fpa_details(payload, level1)
-    if isinstance(fpa, Mapping):
-        amount = _number(fpa.get("amount"))
-        fpa_month = fpa.get("month")
-        payable_amounts = {
-            payable
-            for payable in (
-                _number(level1.get("payable_within_due_date")),
-                _number(level1.get("payable_after_due_date")),
-            )
-            if payable is not None
-        }
-        if amount is not None and amount in payable_amounts:
-            amount = None
-        if amount is not None:
-            month_text = (
-                f" for {_month_label(str(fpa_month))}"
-                if isinstance(fpa_month, str) and fpa_month
-                else ""
-            )
-            return f"The printed FPA/FCA amount is {_format_number(amount)} PKR{month_text}."
-        if isinstance(fpa_month, str) and fpa_month:
-            return (
-                f"An FPA/FCA applicable month of {_month_label(fpa_month)} is printed, but the amount is not available."
-            )
-        return "FPA/FCA information is not printed or available on this bill."
+    amount = _number(fpa.get("amount")) if isinstance(fpa, Mapping) else None
+    fpa_month = fpa.get("month") if isinstance(fpa, Mapping) else None
+
+    payable_amounts = {
+        payable
+        for payable in (
+            _number(level1.get("payable_within_due_date")),
+            _number(level1.get("payable_after_due_date")),
+        )
+        if payable is not None
+    }
+    if amount is not None and amount in payable_amounts:
+        amount = None
+
+    # Fallback: sum any FPA entries already extracted in level1["charges"]
+    if amount is None and isinstance(level1.get("charges"), list):
+        fpa_charges = [
+            _number(item.get("amount"))
+            for item in level1["charges"]
+            if isinstance(item, Mapping)
+            and str(item.get("type", "")).strip().lower() == "fpa"
+        ]
+        fpa_charges = [val for val in fpa_charges if val is not None]
+        if fpa_charges:
+            total = round(sum(fpa_charges), 2)
+            amount = int(total) if total.is_integer() else total
+
+    if amount is not None:
+        month_text = (
+            f" for {_month_label(str(fpa_month))}"
+            if isinstance(fpa_month, str) and fpa_month
+            else ""
+        )
+        return (
+            f"The printed FPA/FCA amount is {_format_number(amount)} PKR{month_text}."
+        )
+    if isinstance(fpa_month, str) and fpa_month:
+        return f"An FPA/FCA applicable month of {_month_label(fpa_month)} is printed, but the amount is not available."
     return "FPA/FCA information is not printed or available on this bill."
 
 
@@ -435,20 +440,12 @@ def _answer_usage_history(
         if current_units is None:
             return "This month's unit consumption is not available on the bill."
         if previous is None:
-            return (
-                f"Usage for {_month_label(last_year_key)} is not available in the printed 12-month history."
-            )
+            return f"Usage for {_month_label(last_year_key)} is not available in the printed 12-month history."
         difference = current_units - previous
         direction = (
-            "higher"
-            if difference > 0
-            else "lower" if difference < 0 else "the same"
+            "higher" if difference > 0 else "lower" if difference < 0 else "the same"
         )
-        pct = (
-            None
-            if previous == 0
-            else round(abs(difference) / previous * 100, 2)
-        )
+        pct = None if previous == 0 else round(abs(difference) / previous * 100, 2)
         pct_text = f" ({pct:g}% change)" if pct is not None else ""
         return (
             f"This month is {_format_number(abs(difference))} units {direction} than "
@@ -496,8 +493,7 @@ def _answer_seasonal_usage(history: dict[str, float | int]) -> str:
             "Summer (June-August) usage is not available in the printed 12-month history "
             "because required month(s) "
             + ", ".join(
-                {6: "June", 7: "July", 8: "August"}[month]
-                for month in missing_summer
+                {6: "June", 7: "July", 8: "August"}[month] for month in missing_summer
             )
             + " are missing."
         )
@@ -543,13 +539,13 @@ def _answer_payments(payload: Mapping[str, Any]) -> str:
         if str(entry.get("payment")).lower() in ("unpaid", "overdue", "due")
     ]
     if not entries or not known:
-        return "Payment status for the 12 months is not printed or available on the bill."
+        return (
+            "Payment status for the 12 months is not printed or available on the bill."
+        )
     if unpaid:
         months = ", ".join(str(entry["month"]) for entry in unpaid)
         return f"Not every bill is shown as paid. Unpaid/overdue indicators appear for: {months}."
-    return (
-        f"The 12-month history shows {_format_number(len(known))} printed payment entries, and none is marked unpaid."
-    )
+    return f"The 12-month history shows {_format_number(len(known))} printed payment entries, and none is marked unpaid."
 
 
 def _answer_three_month_trend(history: dict[str, float | int]) -> str:
@@ -559,17 +555,13 @@ def _answer_three_month_trend(history: dict[str, float | int]) -> str:
         return "There are fewer than two usable months in the printed 12-month history, so the 3-month trend is not available."
     delta = recent[-1][1] - recent[0][1]
     direction = (
-        "gone up"
-        if delta > 0
-        else "gone down" if delta < 0 else "been unchanged"
+        "gone up" if delta > 0 else "gone down" if delta < 0 else "been unchanged"
     )
     trend_parts = ", ".join(
         f"{_month_label(month)} {_format_number(units)} units"
         for month, units in recent
     )
-    return (
-        f"Units have {direction} over the last 3 months ({trend_parts}), a change of {_format_number(delta)} units."
-    )
+    return f"Units have {direction} over the last 3 months ({trend_parts}), a change of {_format_number(delta)} units."
 
 
 def _answer_forecast(question: str, history: dict[str, float | int]) -> str:
@@ -653,9 +645,7 @@ def _answer_monthly_budget(payload: Mapping[str, Any]) -> str:
         if len(amounts) >= 12
         else f"estimate based on the {len(amounts)} available bill amount months"
     )
-    return (
-        f"Set aside {_format_number(average_budget)} PKR per month (about {_format_number(annual)} PKR per year), {basis}."
-    )
+    return f"Set aside {_format_number(average_budget)} PKR per month (about {_format_number(annual)} PKR per year), {basis}."
 
 
 def _answer_last_month_bill(
@@ -670,15 +660,12 @@ def _answer_last_month_bill(
         return "The current units or bill amount is missing, so a bill estimate is not available."
     last_month_units = ordered[-1][1]
     estimate = round(last_month_units * (current_bill / current_units), 2)
-    return (
-        f"If you consume {_format_number(last_month_units)} units like last month, the rough bill estimate is {_format_number(estimate)} PKR, based on the current bill's unit cost."
-    )
+    return f"If you consume {_format_number(last_month_units)} units like last month, the rough bill estimate is {_format_number(estimate)} PKR, based on the current bill's unit cost."
 
 
 def _answer_with_llm(value: Any, question: str) -> str:
     api_key = (
-        os.getenv("OPENAI_API_KEY", "").strip()
-        or os.getenv("API_KEY", "").strip()
+        os.getenv("OPENAI_API_KEY", "").strip() or os.getenv("API_KEY", "").strip()
     )
     if not api_key:
         message = (
@@ -771,9 +758,7 @@ def answer_all_questions(
         elif re.search(r"due date|late payment|surcharge|don't pay|do not pay", text):
             answers[question_id] = _answer_surcharge(payload, level1, metrics)
         elif re.search(r"same month last year|last year|year.over.year|yoy", text):
-            answers[question_id] = _answer_usage_history(
-                level1, history, current_units
-            )
+            answers[question_id] = _answer_usage_history(level1, history, current_units)
         elif re.search(
             r"average monthly|average.*units|how does this month compare", text
         ):

@@ -43,7 +43,7 @@ class HistoryEntry(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     month: str
-    units: float | int
+    units: float | int | None = None
     bill_amount: float | int | None = None
     payment: float | int | str | None = None
 
