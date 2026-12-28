@@ -63,6 +63,9 @@ def openai_text_call(
             kwargs["reasoning_effort"] = effort
         if temperature is not None:
             kwargs["temperature"] = temperature
+        elif effort in {"", "none"}:
+            kwargs["temperature"] = 0.0
+        kwargs["seed"] = 42
         if json_response:
             kwargs["response_format"] = {"type": "json_object"}
 

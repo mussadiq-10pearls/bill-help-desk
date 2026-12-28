@@ -484,3 +484,54 @@ Fix two issues in the Streamlit UI:
    - Keep `has_active_jobs` hiding the loading section automatically once all jobs are `"ready"` or `"error"`.
 
 3. Run `python -m py_compile` on all modified files.
+
+### 22. Refactoring
+Refactor `app.py` into a clean, modular structure without changing ANY existing behavior, UI layout, styling, or business logic.
+
+### Goal
+Move non-entrypoint code out of `app.py` into a new `ui/` package alongside `core/`, keeping `app.py` as a concise Streamlit entrypoint (~150–200 lines).
+
+### Target Structure
+- `app.py` — Page config, sidebar, top-level layout, session state wiring, and calling `ui/components.py`.
+- `ui/__init__.py` — Empty package marker.
+- `ui/styles.py` — Move the entire `<style>...</style>` CSS block into a single `inject_styles()` function.
+- `ui/jobs.py` — Move `BackgroundJobManager`, `get_background_job_manager()`, `_validate_image()`, `_save_upload()`, `_enqueue_uploaded_cases()`, and `_cache_preview_bytes()`.
+- `ui/helpers.py` — Move `_level1()`, `_display_number()`, `_status_badge()`, `_find_template()`, `_find_default_bills_folder()`, `_find_original_image()`, `_batch_generate()`, `_cached_bill_check()`, `_cached_precompute_metrics()`, and `_case_status()`.
+- `ui/components.py` — Move `_render_upload_progress()`, `_render_selected_summary_strip()`, `_render_original_bill_preview()`, `_render_summary()`, `_render_charges_and_taxes()`, `_render_ai_tab()`, and `_render_usage_chart()`.
+
+### Strict Rules (Do NOT Break Anything)
+1. **Do NOT modify any files inside `core/`.**
+2. **Preserve exact function signatures, Streamlit widget `key`s, `st.session_state` keys, `@st.cache_data` / `@st.cache_resource` decorators, and CSS rules.**
+3. **Preserve `BackgroundJobManager._run_job()`** calling both `ocr_image()` and `ocr_image_raw()` so `raw_lines` keeps unmerged bounding boxes.
+4. **Do NOT remove or alter any currently used behavior**, error messages, or UI text.
+5. **Avoid circular imports** (`ui/styles.py` and `ui/helpers.py` should not import from `ui/components.py` or `app.py`).
+6. **Keep imports clean and explicit** (no `import *`).
+7. **Leave `ensure_bill_cached()` and `_ocr_metadata()` intact** in `ui/helpers.py` (or `ui/jobs.py`) if anything external might import them; do not delete them blindly.
+
+### Verification (Run After Refactoring)
+1. Run `python -m py_compile app.py ui/*.py` to verify zero syntax errors.
+2. Run `python -c "import app"` (or a dry import check of every `ui.*` module) to verify zero import or circular-dependency errors.
+3. Confirm with `git diff --stat` (or a file summary) that only `app.py` and the new `ui/` files were touched.
+<hr>
+Refactor `core/qa.py` to break up the long `answer_all_questions()` function into clean, focused helper functions without changing ANY existing behavior, answers, wording, or public signatures.
+
+### Goal
+Replace the large `if/elif` chain inside `answer_all_questions()` with small, well-named helper functions (one per question type or group) and a clean dispatcher, so each answer type is easy to read, test, and maintain.
+
+### What to Do
+1. **Extract each question branch into its own helper** inside `core/qa.py` (e.g., `_answer_fpa()`, `_answer_surcharge()`, `_answer_forecast()`, `_answer_usage_history()`, etc. matching the actual branches in the file).
+2. **Precompute `precompute_metrics(value)` once** at the top of `answer_all_questions()` (or pass it into helpers that need it) instead of calling it repeatedly inside individual branches.
+3. **Keep the LLM fallback helper separate** (e.g., `_answer_with_llm()`) and leave `get_last_llm_error()`, `draft_reply()`, and `precompute_metrics()` with their exact existing signatures and behavior.
+4. **Keep `answer_all_questions()` concise** — it should iterate over the questions, route each question to the right helper, and collect the answers dict.
+
+### Strict Rules (Do NOT Break Anything)
+1. **Do NOT change any output text, wording, formatting, numbers, or fallback behavior.**
+2. **Do NOT modify any files other than `core/qa.py`** (leave `app.py`, `ui/*.py`, `core/extractor.py`, `core/ocr.py`, `core/llm.py`, and `core/schemas.py` untouched).
+3. **Preserve all existing public function names, parameter names, default values, and return types.**
+4. **Keep imports clean and explicit** (no `import *`).
+
+### Verification (Run After Refactoring)
+1. Run `python -m py_compile core/qa.py` to confirm zero syntax errors.
+2. Run `python -c "from core.qa import answer_all_questions, draft_reply, get_last_llm_error, precompute_metrics"` to confirm zero import errors.
+3. If there are existing tests for `qa.py`, run them and confirm they all pass.
+4. Confirm with `git diff --stat` that only `core/qa.py` was modified.

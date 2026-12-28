@@ -293,6 +293,433 @@ def _is_off_topic_question(question: str) -> bool:
     return any(re.search(pattern, text) for pattern in patterns)
 
 
+def _month_label(month_key: str) -> str:
+    try:
+        return datetime.strptime(month_key, "%Y-%m").strftime("%B %Y")
+    except ValueError:
+        return month_key
+
+
+def _linear_forecast(
+    items: list[tuple[str, float | int]],
+) -> tuple[float, float] | None:
+    if len(items) < 2:
+        return None
+    n = len(items)
+    xs = list(range(n))
+    ys = [float(units) for _, units in items]
+    mean_x = sum(xs) / n
+    mean_y = sum(ys) / n
+    denominator = sum((x - mean_x) ** 2 for x in xs)
+    if denominator == 0:
+        return None
+    slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys)) / denominator
+    forecast = mean_y + slope * (n - mean_x)
+    return forecast, slope
+
+
+def _answer_off_topic(question: str) -> str:
+    return "I can only help with questions about the selected electricity bill."
+
+
+def _answer_net_metered(payload: Mapping[str, Any]) -> str:
+    is_net_metered = payload.get("is_net_metered")
+    evidence = payload.get("net_metering_evidence")
+    if is_net_metered is True:
+        return (
+            f"This is a net-metered (solar) connection. Evidence: {evidence or 'a solar or net-metering indicator is printed on the bill'}."
+        )
+    if is_net_metered is False:
+        return (
+            f"This appears to be a standard connection. Evidence: {evidence or 'no solar or net-metering indicator is printed on the bill'}."
+        )
+    if evidence:
+        return (
+            f"It is not possible to confirm net metering from the printed bill data. Evidence: {evidence}"
+        )
+    return (
+        "This appears to be a standard connection. Evidence: "
+        "No net-metering, solar, export/import, or standard-connection indicator is printed on the bill."
+    )
+
+
+def _answer_highest_usage(history: dict[str, float | int]) -> str:
+    if not history:
+        return "The 12-month usage history is not available on this bill."
+    month, units = max(history.items(), key=lambda item: item[1])
+    return (
+        f"{_month_label(month)} had the highest consumption: {_format_number(units)} units."
+    )
+
+
+def _answer_fpa(payload: Mapping[str, Any], level1: Mapping[str, Any]) -> str:
+    fpa = _read_only_fpa_details(payload, level1)
+    if isinstance(fpa, Mapping):
+        amount = _number(fpa.get("amount"))
+        fpa_month = fpa.get("month")
+        payable_amounts = {
+            payable
+            for payable in (
+                _number(level1.get("payable_within_due_date")),
+                _number(level1.get("payable_after_due_date")),
+            )
+            if payable is not None
+        }
+        if amount is not None and amount in payable_amounts:
+            amount = None
+        if amount is not None:
+            month_text = (
+                f" for {_month_label(str(fpa_month))}"
+                if isinstance(fpa_month, str) and fpa_month
+                else ""
+            )
+            return f"The printed FPA/FCA amount is {_format_number(amount)} PKR{month_text}."
+        if isinstance(fpa_month, str) and fpa_month:
+            return (
+                f"An FPA/FCA applicable month of {_month_label(fpa_month)} is printed, but the amount is not available."
+            )
+        return "FPA/FCA information is not printed or available on this bill."
+    return "FPA/FCA information is not printed or available on this bill."
+
+
+def _answer_surcharge(
+    payload: Mapping[str, Any],
+    level1: Mapping[str, Any],
+    metrics: Mapping[str, Any],
+) -> str:
+    due_date = level1.get("due_date")
+    within = _number(level1.get("payable_within_due_date"))
+    after = _number(level1.get("payable_after_due_date"))
+    if after is None:
+        after = (
+            _number(payload.get("fpa_details", {}).get("after_due_amount"))
+            if isinstance(payload.get("fpa_details"), Mapping)
+            else None
+        )
+    late_diff = metrics["late_surcharge_diff"]
+    parts: list[str] = []
+    parts.append(
+        f"The due date is {_format_number(due_date)}."
+        if due_date is not None
+        else "The due date is not available on the bill."
+    )
+    if within is not None:
+        parts.append(
+            f"The amount payable by the due date is {_format_number(within)} PKR."
+        )
+    if after is not None:
+        parts.append(
+            f"The amount payable after the due date is {_format_number(after)} PKR."
+        )
+    if late_diff is not None:
+        parts.append(
+            f"The late-payment surcharge difference is {_format_number(late_diff)} PKR."
+        )
+    else:
+        parts.append(
+            "The late-payment surcharge amount is not available because the after-due-date amount is missing."
+        )
+    return " ".join(parts)
+
+
+def _answer_usage_history(
+    level1: Mapping[str, Any],
+    history: dict[str, float | int],
+    current_units: float | int | None,
+) -> str:
+    bill_month = level1.get("bill_month")
+    if isinstance(bill_month, str) and re.fullmatch(r"20\d{2}-\d{2}", bill_month):
+        year, month_number = (int(part) for part in bill_month.split("-"))
+        last_year_key = f"{year - 1:04d}-{month_number:02d}"
+        previous = history.get(last_year_key)
+        if current_units is None:
+            return "This month's unit consumption is not available on the bill."
+        if previous is None:
+            return (
+                f"Usage for {_month_label(last_year_key)} is not available in the printed 12-month history."
+            )
+        difference = current_units - previous
+        direction = (
+            "higher"
+            if difference > 0
+            else "lower" if difference < 0 else "the same"
+        )
+        pct = (
+            None
+            if previous == 0
+            else round(abs(difference) / previous * 100, 2)
+        )
+        pct_text = f" ({pct:g}% change)" if pct is not None else ""
+        return (
+            f"This month is {_format_number(abs(difference))} units {direction} than "
+            f"{_month_label(last_year_key)} ({_format_number(previous)} units){pct_text}; "
+            f"this month is {_format_number(current_units)} units."
+        )
+    return "The bill month and same-month-last-year comparison are not available."
+
+
+def _answer_average_usage(
+    history: dict[str, float | int],
+    current_units: float | int | None,
+) -> str:
+    if not history:
+        return "The 12-month usage history is not available, so the average is not available."
+    average = sum(history.values()) / len(history)
+    average = round(average, 2)
+    if current_units is None:
+        comparison = "This month's units are not available."
+    else:
+        difference = current_units - average
+        comparison = f"This month is {_format_number(abs(difference))} units {'above' if difference > 0 else 'below' if difference < 0 else 'equal to'} the average."
+    return f"The 12-month average is {_format_number(average)} units per month. {comparison}"
+
+
+def _answer_seasonal_usage(history: dict[str, float | int]) -> str:
+    if not history:
+        return "The 12-month usage history is not available, so the summer/winter difference is not available."
+    summer_items = [
+        (month, units)
+        for month, units in history.items()
+        if int(month[-2:]) in (6, 7, 8)
+    ]
+    winter_items = [
+        (month, units)
+        for month, units in history.items()
+        if int(month[-2:]) in (12, 1, 2)
+    ]
+    summer_months = {int(month[-2:]) for month, _ in summer_items}
+    winter_months = {int(month[-2:]) for month, _ in winter_items}
+    missing_summer = sorted({6, 7, 8} - summer_months)
+    missing_winter = sorted({12, 1, 2} - winter_months)
+    if missing_summer:
+        return (
+            "Summer (June-August) usage is not available in the printed 12-month history "
+            "because required month(s) "
+            + ", ".join(
+                {6: "June", 7: "July", 8: "August"}[month]
+                for month in missing_summer
+            )
+            + " are missing."
+        )
+    if missing_winter:
+        return (
+            "Winter (December-February) usage is not available in the printed 12-month history "
+            "because required month(s) "
+            + ", ".join(
+                {12: "December", 1: "January", 2: "February"}[month]
+                for month in missing_winter
+            )
+            + " are missing."
+        )
+    summer = sum(units for _, units in summer_items)
+    winter = sum(units for _, units in winter_items)
+    difference = summer - winter
+    if difference == 0:
+        return (
+            f"Summer (June-August) usage is {_format_number(summer)} units and winter "
+            f"(December-February) usage is {_format_number(winter)} units. "
+            "Summer and winter usage are equal."
+        )
+    direction = "more" if difference > 0 else "fewer"
+    return (
+        f"Summer (June-August) usage is {_format_number(summer)} units and winter "
+        f"(December-February) usage is {_format_number(winter)} units. Summer is "
+        f"{_format_number(abs(difference))} units {direction} than winter."
+    )
+
+
+def _answer_payments(payload: Mapping[str, Any]) -> str:
+    rich_history = payload.get("history")
+    entries = rich_history if isinstance(rich_history, list) else []
+    known = [
+        entry
+        for entry in entries
+        if isinstance(entry, Mapping)
+        and entry.get("payment") not in (None, "", "unknown")
+    ]
+    unpaid = [
+        entry
+        for entry in known
+        if str(entry.get("payment")).lower() in ("unpaid", "overdue", "due")
+    ]
+    if not entries or not known:
+        return "Payment status for the 12 months is not printed or available on the bill."
+    if unpaid:
+        months = ", ".join(str(entry["month"]) for entry in unpaid)
+        return f"Not every bill is shown as paid. Unpaid/overdue indicators appear for: {months}."
+    return (
+        f"The 12-month history shows {_format_number(len(known))} printed payment entries, and none is marked unpaid."
+    )
+
+
+def _answer_three_month_trend(history: dict[str, float | int]) -> str:
+    ordered = sorted(history.items())
+    recent = ordered[-3:] if len(ordered) >= 3 else ordered
+    if len(recent) < 2:
+        return "There are fewer than two usable months in the printed 12-month history, so the 3-month trend is not available."
+    delta = recent[-1][1] - recent[0][1]
+    direction = (
+        "gone up"
+        if delta > 0
+        else "gone down" if delta < 0 else "been unchanged"
+    )
+    trend_parts = ", ".join(
+        f"{_month_label(month)} {_format_number(units)} units"
+        for month, units in recent
+    )
+    return (
+        f"Units have {direction} over the last 3 months ({trend_parts}), a change of {_format_number(delta)} units."
+    )
+
+
+def _answer_forecast(question: str, history: dict[str, float | int]) -> str:
+    ordered = sorted(history.items())
+    window_match = re.search(
+        r"(\d+)\s*[- ]?\s*months?",
+        str(question),
+        re.IGNORECASE,
+    )
+    window_size = int(window_match.group(1)) if window_match else 12
+    if window_size < 1:
+        window_size = 12
+    ordered = ordered[-window_size:] if len(ordered) >= window_size else ordered
+    result = _linear_forecast(ordered)
+    if len(ordered) < 2 or result is None:
+        return "Insufficient usage history to estimate next month's consumption."
+    raw_forecast, slope = result
+    recent_months = ", ".join(
+        f"{month}={_format_number(units)}" for month, units in ordered
+    )
+    calculation = (
+        f"slope {_format_number(slope)} units/month; "
+        f"raw mathematical next-month estimate {_format_number(raw_forecast)} units "
+        f"(recent months used: {recent_months})"
+    )
+    floored_forecast = max(0.0, round(raw_forecast, 2))
+    if window_match:
+        return (
+            f"Using the linear trend in the last {window_size} months "
+            f"(or all available months if fewer), "
+            f"the next-month estimate is {_format_number(floored_forecast)} units."
+            f" Calculation: {calculation}. "
+            + (
+                (
+                    f"The slope is negative ({_format_number(slope)} units/month), "
+                    "so the rough linear estimate is floored at 0 units."
+                    if slope < 0
+                    else "The mathematical result is below zero, "
+                    "so the rough linear estimate is floored at 0 units."
+                )
+                if raw_forecast <= 0
+                else ""
+            )
+        )
+    return (
+        f"Using the linear trend in the 12-month usage history, "
+        f"the next-month estimate is {_format_number(floored_forecast)} units."
+        f" Calculation: {calculation}. "
+        + (
+            (
+                f"The slope is negative ({_format_number(slope)} units/month), "
+                "so the rough linear estimate is floored at 0 units."
+                if slope < 0
+                else "The mathematical result is below zero, "
+                "so the rough linear estimate is floored at 0 units."
+            )
+            if raw_forecast <= 0
+            else ""
+        )
+    )
+
+
+def _answer_monthly_budget(payload: Mapping[str, Any]) -> str:
+    rich_history = payload.get("history")
+    amounts = (
+        [
+            _number(entry.get("bill_amount"))
+            for entry in rich_history
+            if isinstance(entry, Mapping)
+        ]
+        if isinstance(rich_history, list)
+        else []
+    )
+    amounts = [amount for amount in amounts if amount is not None]
+    if not amounts:
+        return "A monthly-bill amount history is not fully printed, so an annual average monthly budget is not available."
+    average_budget = round(sum(amounts) / len(amounts), 2)
+    annual = round(average_budget * 12, 2)
+    basis = (
+        "based on the printed 12-month bill amounts"
+        if len(amounts) >= 12
+        else f"estimate based on the {len(amounts)} available bill amount months"
+    )
+    return (
+        f"Set aside {_format_number(average_budget)} PKR per month (about {_format_number(annual)} PKR per year), {basis}."
+    )
+
+
+def _answer_last_month_bill(
+    history: dict[str, float | int],
+    current_units: float | int | None,
+    current_bill: float | int | None,
+) -> str:
+    ordered = sorted(history.items())
+    if not ordered:
+        return "The printed history does not include last month's units, so the bill estimate is not available."
+    if current_units is None or current_bill is None or current_units == 0:
+        return "The current units or bill amount is missing, so a bill estimate is not available."
+    last_month_units = ordered[-1][1]
+    estimate = round(last_month_units * (current_bill / current_units), 2)
+    return (
+        f"If you consume {_format_number(last_month_units)} units like last month, the rough bill estimate is {_format_number(estimate)} PKR, based on the current bill's unit cost."
+    )
+
+
+def _answer_with_llm(value: Any, question: str) -> str:
+    api_key = (
+        os.getenv("OPENAI_API_KEY", "").strip()
+        or os.getenv("API_KEY", "").strip()
+    )
+    if not api_key:
+        message = (
+            "LLM fallback is unavailable because OPENAI_API_KEY/API_KEY is not configured. "
+            "This question could not be answered with the bill figures."
+        )
+        _set_llm_error(message)
+        return message
+    full_payload = _as_dict(value)
+    if hasattr(value, "model_dump"):
+        full_payload = value.model_dump(mode="json")
+    prompt = (
+        "Answer the user's bill question using ONLY the supplied bill JSON. "
+        "Do not perform invented calculations or infer missing figures. "
+        "Show the bill figures used in the answer. "
+        "Exclude all personal identifiers. "
+        "Answer in plain English. "
+        "If the JSON does not contain the answer, state exactly: "
+        "'That information is not available in the bill figures.'\n\n"
+        f"Bill JSON:\n{json.dumps(full_payload, ensure_ascii=False)}\n\n"
+        f"Question:\n{str(question).strip()}"
+    )
+    try:
+        llm_answer = openai_text_call(prompt)
+        if not llm_answer:
+            raise TextLLMError("The text model returned an empty response.")
+        _set_llm_error(None)
+        return " ".join(llm_answer.split()).strip()
+    except TextLLMError as exc:
+        message = f"LLM fallback could not answer the question: {exc}"
+        _set_llm_error(message)
+        return message
+    except Exception as exc:
+        message = (
+            "LLM fallback could not answer the question because the text API failed "
+            f"({exc.__class__.__name__})."
+        )
+        _set_llm_error(message)
+        return message
+
+
 def answer_all_questions(
     value: Any, questions: Iterable[str] | Mapping[str, str] | None = None
 ) -> dict[str, str]:
@@ -325,455 +752,53 @@ def answer_all_questions(
     history = _usage_history(value)
     current_units = _number(level1.get("units_consumed"))
     current_bill = _number(level1.get("current_bill"))
-    bill_month = level1.get("bill_month")
-
-    def month_label(month_key: str) -> str:
-        try:
-            return datetime.strptime(month_key, "%Y-%m").strftime("%B %Y")
-        except ValueError:
-            return month_key
-
-    def linear_forecast(
-        items: list[tuple[str, float | int]],
-    ) -> tuple[float, float] | None:
-        if len(items) < 2:
-            return None
-        n = len(items)
-        xs = list(range(n))
-        ys = [float(units) for _, units in items]
-        mean_x = sum(xs) / n
-        mean_y = sum(ys) / n
-        denominator = sum((x - mean_x) ** 2 for x in xs)
-        if denominator == 0:
-            return None
-        slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys)) / denominator
-        forecast = mean_y + slope * (n - mean_x)
-        return forecast, slope
+    metrics = precompute_metrics(value)
 
     answers: dict[str, str] = {}
     for question_id, question in question_map.items():
         text = str(question).lower()
         if _is_off_topic_question(str(question)):
-            answers[question_id] = (
-                "I can only help with questions about the selected electricity bill."
-            )
+            answers[question_id] = _answer_off_topic(str(question))
         elif re.search(
             r"net[\s_-]*meter|solar|standard connection|export.*import|import.*export",
             text,
         ):
-            is_net_metered = payload.get("is_net_metered")
-            evidence = payload.get("net_metering_evidence")
-            if is_net_metered is True:
-                answers[question_id] = (
-                    f"This is a net-metered (solar) connection. Evidence: {evidence or 'a solar or net-metering indicator is printed on the bill'}."
-                )
-            elif is_net_metered is False:
-                answers[question_id] = (
-                    f"This appears to be a standard connection. Evidence: {evidence or 'no solar or net-metering indicator is printed on the bill'}."
-                )
-            elif evidence:
-                answers[question_id] = (
-                    f"It is not possible to confirm net metering from the printed bill data. Evidence: {evidence}"
-                )
-            else:
-                answers[question_id] = (
-                    "This appears to be a standard connection. Evidence: "
-                    "No net-metering, solar, export/import, or standard-connection indicator is printed on the bill."
-                )
+            answers[question_id] = _answer_net_metered(payload)
         elif re.search(r"highest units|highest.*consum|month.*highest", text):
-            if not history:
-                answers[question_id] = (
-                    "The 12-month usage history is not available on this bill."
-                )
-            else:
-                month, units = max(history.items(), key=lambda item: item[1])
-                answers[question_id] = (
-                    f"{month_label(month)} had the highest consumption: {_format_number(units)} units."
-                )
+            answers[question_id] = _answer_highest_usage(history)
         elif re.search(r"\b(?:fpa|fca|fuel adjustment)\b", text):
-            fpa = _read_only_fpa_details(payload, level1)
-            if isinstance(fpa, Mapping):
-                amount = _number(fpa.get("amount"))
-                fpa_month = fpa.get("month")
-                payable_amounts = {
-                    payable
-                    for payable in (
-                        _number(level1.get("payable_within_due_date")),
-                        _number(level1.get("payable_after_due_date")),
-                    )
-                    if payable is not None
-                }
-                if amount is not None and amount in payable_amounts:
-                    amount = None
-                if amount is not None:
-                    month_text = (
-                        f" for {month_label(str(fpa_month))}"
-                        if isinstance(fpa_month, str) and fpa_month
-                        else ""
-                    )
-                    answers[question_id] = (
-                        f"The printed FPA/FCA amount is {_format_number(amount)} PKR{month_text}."
-                    )
-                elif isinstance(fpa_month, str) and fpa_month:
-                    answers[question_id] = (
-                        f"An FPA/FCA applicable month of {month_label(fpa_month)} is printed, but the amount is not available."
-                    )
-                else:
-                    answers[question_id] = (
-                        "FPA/FCA information is not printed or available on this bill."
-                    )
-            else:
-                answers[question_id] = (
-                    "FPA/FCA information is not printed or available on this bill."
-                )
+            answers[question_id] = _answer_fpa(payload, level1)
         elif re.search(r"due date|late payment|surcharge|don't pay|do not pay", text):
-            due_date = level1.get("due_date")
-            within = _number(level1.get("payable_within_due_date"))
-            after = _number(level1.get("payable_after_due_date"))
-            if after is None:
-                after = (
-                    _number(payload.get("fpa_details", {}).get("after_due_amount"))
-                    if isinstance(payload.get("fpa_details"), Mapping)
-                    else None
-                )
-            late_diff = precompute_metrics(value)["late_surcharge_diff"]
-            parts: list[str] = []
-            parts.append(
-                f"The due date is {_format_number(due_date)}."
-                if due_date is not None
-                else "The due date is not available on the bill."
-            )
-            if within is not None:
-                parts.append(
-                    f"The amount payable by the due date is {_format_number(within)} PKR."
-                )
-            if after is not None:
-                parts.append(
-                    f"The amount payable after the due date is {_format_number(after)} PKR."
-                )
-            if late_diff is not None:
-                parts.append(
-                    f"The late-payment surcharge difference is {_format_number(late_diff)} PKR."
-                )
-            else:
-                parts.append(
-                    "The late-payment surcharge amount is not available because the after-due-date amount is missing."
-                )
-            answers[question_id] = " ".join(parts)
+            answers[question_id] = _answer_surcharge(payload, level1, metrics)
         elif re.search(r"same month last year|last year|year.over.year|yoy", text):
-            if isinstance(bill_month, str) and re.fullmatch(
-                r"20\d{2}-\d{2}", bill_month
-            ):
-                year, month_number = (int(part) for part in bill_month.split("-"))
-                last_year_key = f"{year - 1:04d}-{month_number:02d}"
-                previous = history.get(last_year_key)
-                if current_units is None:
-                    answers[question_id] = (
-                        "This month's unit consumption is not available on the bill."
-                    )
-                elif previous is None:
-                    answers[question_id] = (
-                        f"Usage for {month_label(last_year_key)} is not available in the printed 12-month history."
-                    )
-                else:
-                    difference = current_units - previous
-                    direction = (
-                        "higher"
-                        if difference > 0
-                        else "lower" if difference < 0 else "the same"
-                    )
-                    pct = (
-                        None
-                        if previous == 0
-                        else round(abs(difference) / previous * 100, 2)
-                    )
-                    pct_text = f" ({pct:g}% change)" if pct is not None else ""
-                    answers[question_id] = (
-                        f"This month is {_format_number(abs(difference))} units {direction} than "
-                        f"{month_label(last_year_key)} ({_format_number(previous)} units){pct_text}; "
-                        f"this month is {_format_number(current_units)} units."
-                    )
-            else:
-                answers[question_id] = (
-                    "The bill month and same-month-last-year comparison are not available."
-                )
+            answers[question_id] = _answer_usage_history(
+                level1, history, current_units
+            )
         elif re.search(
             r"average monthly|average.*units|how does this month compare", text
         ):
-            if not history:
-                answers[question_id] = (
-                    "The 12-month usage history is not available, so the average is not available."
-                )
-            else:
-                average = sum(history.values()) / len(history)
-                average = round(average, 2)
-                if current_units is None:
-                    comparison = "This month's units are not available."
-                else:
-                    difference = current_units - average
-                    comparison = f"This month is {_format_number(abs(difference))} units {'above' if difference > 0 else 'below' if difference < 0 else 'equal to'} the average."
-                answers[question_id] = (
-                    f"The 12-month average is {_format_number(average)} units per month. {comparison}"
-                )
+            answers[question_id] = _answer_average_usage(history, current_units)
         elif re.search(
             r"summer.*winter|june.*august.*december.*february|more units", text
         ):
-            if not history:
-                answers[question_id] = (
-                    "The 12-month usage history is not available, so the summer/winter difference is not available."
-                )
-            else:
-                summer_items = [
-                    (month, units)
-                    for month, units in history.items()
-                    if int(month[-2:]) in (6, 7, 8)
-                ]
-                winter_items = [
-                    (month, units)
-                    for month, units in history.items()
-                    if int(month[-2:]) in (12, 1, 2)
-                ]
-                summer_months = {int(month[-2:]) for month, _ in summer_items}
-                winter_months = {int(month[-2:]) for month, _ in winter_items}
-                missing_summer = sorted({6, 7, 8} - summer_months)
-                missing_winter = sorted({12, 1, 2} - winter_months)
-                if missing_summer:
-                    answers[question_id] = (
-                        "Summer (June-August) usage is not available in the printed 12-month history "
-                        "because required month(s) "
-                        + ", ".join(
-                            {6: "June", 7: "July", 8: "August"}[month]
-                            for month in missing_summer
-                        )
-                        + " are missing."
-                    )
-                elif missing_winter:
-                    answers[question_id] = (
-                        "Winter (December-February) usage is not available in the printed 12-month history "
-                        "because required month(s) "
-                        + ", ".join(
-                            {12: "December", 1: "January", 2: "February"}[month]
-                            for month in missing_winter
-                        )
-                        + " are missing."
-                    )
-                else:
-                    summer = sum(units for _, units in summer_items)
-                    winter = sum(units for _, units in winter_items)
-                    difference = summer - winter
-                    if difference == 0:
-                        answers[question_id] = (
-                            f"Summer (June-August) usage is {_format_number(summer)} units and winter "
-                            f"(December-February) usage is {_format_number(winter)} units. "
-                            "Summer and winter usage are equal."
-                        )
-                    else:
-                        direction = "more" if difference > 0 else "fewer"
-                        answers[question_id] = (
-                            f"Summer (June-August) usage is {_format_number(summer)} units and winter "
-                            f"(December-February) usage is {_format_number(winter)} units. Summer is "
-                            f"{_format_number(abs(difference))} units {direction} than winter."
-                        )
+            answers[question_id] = _answer_seasonal_usage(history)
         elif re.search(r"payments|paying every bill|paid.*bill|payment", text):
-            rich_history = payload.get("history")
-            entries = rich_history if isinstance(rich_history, list) else []
-            known = [
-                entry
-                for entry in entries
-                if isinstance(entry, Mapping)
-                and entry.get("payment") not in (None, "", "unknown")
-            ]
-            unpaid = [
-                entry
-                for entry in known
-                if str(entry.get("payment")).lower() in ("unpaid", "overdue", "due")
-            ]
-            if not entries or not known:
-                answers[question_id] = (
-                    "Payment status for the 12 months is not printed or available on the bill."
-                )
-            elif unpaid:
-                months = ", ".join(str(entry["month"]) for entry in unpaid)
-                answers[question_id] = (
-                    f"Not every bill is shown as paid. Unpaid/overdue indicators appear for: {months}."
-                )
-            else:
-                answers[question_id] = (
-                    f"The 12-month history shows {_format_number(len(known))} printed payment entries, and none is marked unpaid."
-                )
+            answers[question_id] = _answer_payments(payload)
         elif re.search(r"last 3 months|three months|last three|3 months", text):
-            ordered = sorted(history.items())
-            recent = ordered[-3:] if len(ordered) >= 3 else ordered
-            if len(recent) < 2:
-                answers[question_id] = (
-                    "There are fewer than two usable months in the printed 12-month history, so the 3-month trend is not available."
-                )
-            else:
-                delta = recent[-1][1] - recent[0][1]
-                direction = (
-                    "gone up"
-                    if delta > 0
-                    else "gone down" if delta < 0 else "been unchanged"
-                )
-                trend_parts = ", ".join(
-                    f"{month_label(month)} {_format_number(units)} units"
-                    for month, units in recent
-                )
-                answers[question_id] = (
-                    f"Units have {direction} over the last 3 months ({trend_parts}), a change of {_format_number(delta)} units."
-                )
+            answers[question_id] = _answer_three_month_trend(history)
         elif re.search(r"next month|trend|expect to consume|forecast", text):
-            ordered = sorted(history.items())
-            window_match = re.search(
-                r"(\d+)\s*[- ]?\s*months?",
-                str(question),
-                re.IGNORECASE,
-            )
-            window_size = int(window_match.group(1)) if window_match else 12
-            if window_size < 1:
-                window_size = 12
-            ordered = ordered[-window_size:] if len(ordered) >= window_size else ordered
-            result = linear_forecast(ordered)
-            if len(ordered) < 2 or result is None:
-                answers[question_id] = (
-                    "Insufficient usage history to estimate next month's consumption."
-                )
-            else:
-                raw_forecast, slope = result
-                recent_months = ", ".join(
-                    f"{month}={_format_number(units)}" for month, units in ordered
-                )
-                calculation = (
-                    f"slope {_format_number(slope)} units/month; "
-                    f"raw mathematical next-month estimate {_format_number(raw_forecast)} units "
-                    f"(recent months used: {recent_months})"
-                )
-                floored_forecast = max(0.0, round(raw_forecast, 2))
-                if window_match:
-                    answers[question_id] = (
-                        f"Using the linear trend in the last {window_size} months "
-                        f"(or all available months if fewer), "
-                        f"the next-month estimate is {_format_number(floored_forecast)} units."
-                        f" Calculation: {calculation}. "
-                        + (
-                            (
-                                f"The slope is negative ({_format_number(slope)} units/month), "
-                                "so the rough linear estimate is floored at 0 units."
-                                if slope < 0
-                                else "The mathematical result is below zero, "
-                                "so the rough linear estimate is floored at 0 units."
-                            )
-                            if raw_forecast <= 0
-                            else ""
-                        )
-                    )
-                else:
-                    answers[question_id] = (
-                        f"Using the linear trend in the 12-month usage history, "
-                        f"the next-month estimate is {_format_number(floored_forecast)} units."
-                        f" Calculation: {calculation}. "
-                        + (
-                            (
-                                f"The slope is negative ({_format_number(slope)} units/month), "
-                                "so the rough linear estimate is floored at 0 units."
-                                if slope < 0
-                                else "The mathematical result is below zero, "
-                                "so the rough linear estimate is floored at 0 units."
-                            )
-                            if raw_forecast <= 0
-                            else ""
-                        )
-                    )
+            answers[question_id] = _answer_forecast(str(question), history)
         elif re.search(r"set aside|spread.*year|monthly budget|evenly across", text):
-            rich_history = payload.get("history")
-            amounts = (
-                [
-                    _number(entry.get("bill_amount"))
-                    for entry in rich_history
-                    if isinstance(entry, Mapping)
-                ]
-                if isinstance(rich_history, list)
-                else []
-            )
-            amounts = [amount for amount in amounts if amount is not None]
-            if not amounts:
-                answers[question_id] = (
-                    "A monthly-bill amount history is not fully printed, so an annual average monthly budget is not available."
-                )
-            else:
-                average_budget = round(sum(amounts) / len(amounts), 2)
-                annual = round(average_budget * 12, 2)
-                basis = (
-                    f"based on the printed 12-month bill amounts"
-                    if len(amounts) >= 12
-                    else f"estimate based on the {len(amounts)} available bill amount months"
-                )
-                answers[question_id] = (
-                    f"Set aside {_format_number(average_budget)} PKR per month (about {_format_number(annual)} PKR per year), {basis}."
-                )
+            answers[question_id] = _answer_monthly_budget(payload)
         elif re.search(
             r"same units as last month|consume.*last month|roughly|what would my bill",
             text,
         ):
-            ordered = sorted(history.items())
-            if not ordered:
-                answers[question_id] = (
-                    "The printed history does not include last month's units, so the bill estimate is not available."
-                )
-            elif current_units is None or current_bill is None or current_units == 0:
-                answers[question_id] = (
-                    "The current units or bill amount is missing, so a bill estimate is not available."
-                )
-            else:
-                last_month_units = ordered[-1][1]
-                estimate = round(last_month_units * (current_bill / current_units), 2)
-                answers[question_id] = (
-                    f"If you consume {_format_number(last_month_units)} units like last month, the rough bill estimate is {_format_number(estimate)} PKR, based on the current bill's unit cost."
-                )
-        else:
-            api_key = (
-                os.getenv("OPENAI_API_KEY", "").strip()
-                or os.getenv("API_KEY", "").strip()
+            answers[question_id] = _answer_last_month_bill(
+                history, current_units, current_bill
             )
-            if not api_key:
-                message = (
-                    "LLM fallback is unavailable because OPENAI_API_KEY/API_KEY is not configured. "
-                    "This question could not be answered with the bill figures."
-                )
-                _set_llm_error(message)
-                answers[question_id] = message
-            else:
-                full_payload = _as_dict(value)
-                if hasattr(value, "model_dump"):
-                    full_payload = value.model_dump(mode="json")
-                prompt = (
-                    "Answer the user's bill question using ONLY the supplied bill JSON. "
-                    "Do not perform invented calculations or infer missing figures. "
-                    "Show the bill figures used in the answer. "
-                    "Exclude all personal identifiers. "
-                    "Answer in plain English. "
-                    "If the JSON does not contain the answer, state exactly: "
-                    "'That information is not available in the bill figures.'\n\n"
-                    f"Bill JSON:\n{json.dumps(full_payload, ensure_ascii=False)}\n\n"
-                    f"Question:\n{str(question).strip()}"
-                )
-                try:
-                    llm_answer = openai_text_call(prompt)
-                    if not llm_answer:
-                        raise TextLLMError("The text model returned an empty response.")
-                    answers[question_id] = " ".join(llm_answer.split()).strip()
-                    _set_llm_error(None)
-                except TextLLMError as exc:
-                    message = f"LLM fallback could not answer the question: {exc}"
-                    _set_llm_error(message)
-                    answers[question_id] = message
-                except Exception as exc:
-                    message = (
-                        "LLM fallback could not answer the question because the text API failed "
-                        f"({exc.__class__.__name__})."
-                    )
-                    _set_llm_error(message)
-                    answers[question_id] = message
+        else:
+            answers[question_id] = _answer_with_llm(value, str(question))
 
     return _with_question_aliases(answers)
 
