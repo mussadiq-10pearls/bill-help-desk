@@ -63,17 +63,25 @@ def _normalize_level1(result: ExtractionWrapper) -> ExtractionWrapper:
     level1 = result.level1
     tariff = level1.tariff.upper().replace(" ", "-") if level1.tariff else None
 
+    sanctioned_load_kw = _normalize_sanctioned_load(level1.sanctioned_load_kw)
+
     previous = level1.previous_reading
     current = level1.current_reading
     units = level1.units_consumed
     if previous is not None and current is not None:
+        raw_diff = round(float(current) - float(previous), 2)
         mf = result.multiplying_factor
         factor = (
             float(mf)
-            if isinstance(mf, (int, float)) and not isinstance(mf, bool) and mf > 1
+            if isinstance(mf, (int, float))
+            and not isinstance(mf, bool)
+            and 1 < float(mf) <= 10
             else 1.0
         )
-        derived_units = round((float(current) - float(previous)) * factor, 2)
+        # If the extracted units already match (current - previous), ignore any stray MF
+        if units is not None and raw_diff >= 0 and abs(raw_diff - float(units)) <= 1.0:
+            factor = 1.0
+        derived_units = round(raw_diff * factor, 2)
         if derived_units >= 0:
             units = int(derived_units) if derived_units.is_integer() else derived_units
 
@@ -132,7 +140,7 @@ def _normalize_level1(result: ExtractionWrapper) -> ExtractionWrapper:
             "taxes": taxes,
             "arrears": arrears,
             "current_bill": current_bill,
-            "sanctioned_load_kw": level1.sanctioned_load_kw,
+            "sanctioned_load_kw": sanctioned_load_kw,
             "payable_within_due_date": payable_within_due_date,
             "payable_after_due_date": payable_after,
         }
@@ -166,12 +174,37 @@ def _merge_offline_values(
         if getattr(source, field) is None and local_value is not None:
             updates[field] = local_value
 
+    sanctioned_source = _normalize_sanctioned_load(source.sanctioned_load_kw)
+    if sanctioned_source is None:
+        sanctioned_local = _extract_sanctioned_load(str(text).splitlines())
+        if sanctioned_local is None:
+            sanctioned_local = _normalize_sanctioned_load(local.sanctioned_load_kw)
+        if sanctioned_local is not None:
+            updates["sanctioned_load_kw"] = sanctioned_local
+    elif sanctioned_source != source.sanctioned_load_kw:
+        updates["sanctioned_load_kw"] = sanctioned_source
+
+    # Only fill arrears when the LLM returned None, and only if the math checks out
+    if source.arrears is None:
+        arrears_found, explicit_arrears = _extract_explicit_arrears(text)
+        if arrears_found and explicit_arrears is not None:
+            current_bill = source.current_bill
+            payable = source.payable_within_due_date
+            if (
+                current_bill is not None
+                and payable is not None
+                and abs(
+                    (float(current_bill) + float(explicit_arrears)) - float(payable)
+                )
+                <= 2.0
+            ):
+                updates["arrears"] = explicit_arrears
+
     if not suspicious_stub:
         for field in (
             "total_charges",
             "total_taxes",
             "current_bill",
-            "arrears",
             "payable_within_due_date",
             "payable_after_due_date",
         ):
@@ -250,6 +283,67 @@ def _amount_at_end(line: str) -> float | int | None:
     if not match:
         return None
     return _number(match[-1])
+
+
+def _normalize_sanctioned_load(value: float | int | None) -> float | int | None:
+    """Validate and normalize sanctioned load in kW without altering valid integers."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number <= 0 or number > 1000:
+        return None
+    return int(number) if number.is_integer() else round(number, 2)
+
+
+def _extract_sanctioned_load(lines: Iterable[str]) -> float | int | None:
+    """Extract Sanctioned Load / Load (kW) / SL while preserving decimal OCR."""
+    line_list = [str(line).strip() for line in lines if str(line).strip()]
+    label_pattern = re.compile(
+        r"\b(?:sanctioned?\s*load|san\s*load|load\s*\(?k?w?\)?|(?:^|\W)sl(?:$|\W))",
+        re.IGNORECASE,
+    )
+    for index, line in enumerate(line_list):
+        if not label_pattern.search(line):
+            continue
+        candidates = [line]
+        candidates.extend(line_list[index + 1 : index + 3])
+        for candidate in candidates:
+            spaced = re.search(r"(?<!\d)([0-9])\s+([0-9])(?:\s|$)", candidate)
+            if spaced:
+                return _normalize_sanctioned_load(
+                    float(f"{spaced.group(1)}.{spaced.group(2)}")
+                )
+            decimal = re.search(r"(?<!\d)([0-9]+(?:\.[0-9]+)?)(?!\d)", candidate)
+            if decimal:
+                value = _normalize_sanctioned_load(_number(decimal.group(1)))
+                if value is not None:
+                    return value
+    return None
+
+
+def _extract_explicit_arrears(text: str) -> tuple[bool, float | int | None]:
+    """Return (line_found, amount) only for explicit arrears/previous balance lines."""
+    lines = [str(line).strip() for line in str(text).splitlines() if str(line).strip()]
+    pattern = re.compile(
+        r"\b(?:arrears?|previous\s*balance|unpaid\s*dues?|outstanding\s*(?:balance|amount)|"
+        r"balance\s*brought\s*forward)\b",
+        re.IGNORECASE,
+    )
+    for line in lines:
+        lower = line.lower()
+        if not pattern.search(line):
+            continue
+        if re.search(r"\b(?:fpa|fca|fuel\s*(?:price\s*)?adjustment)\b", lower):
+            continue
+        amount = _amount_at_end(line)
+        if amount is not None:
+            return True, 0 if abs(float(amount)) < 0.5 else amount
+        if re.search(r"\b(?:zero|nil|none)\b", lower):
+            return True, 0
+    return False, None
 
 
 def _date_value(text: str) -> str | None:
@@ -632,9 +726,9 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
         if match and not _redacted_or_missing(match.group(1)):
             data["tariff"] = match.group(1).upper().replace(" ", "-")
 
-    sanctioned_line = _label_value(lines, (r"sanctioned\s+load", r"sanction\s+load"))
-    if sanctioned_line:
-        data["sanctioned_load_kw"] = _amount_at_end(sanctioned_line)
+    sanctioned_load = _extract_sanctioned_load(lines)
+    if sanctioned_load is not None:
+        data["sanctioned_load_kw"] = sanctioned_load
 
     mf_line = _label_value(lines, (r"multiplying\s*factor", r"\bm\.?f\.?\b"))
     if mf_line:
@@ -821,8 +915,12 @@ def _parse_ke(text: str, filename: str = "") -> ExtractionWrapper:
             and "due" not in lower
         ):
             data["current_bill"] = _amount_at_end(line)
-        elif re.search(r"arrears|outstanding", lower):
-            data["arrears"] = _amount_at_end(line)
+        elif re.search(
+            r"\barrears?\b|outstanding\s*(balance|amount)|previous\s*balance|unpaid\s*dues?",
+            lower,
+        ):
+            if not re.search(r"\b(?:fpa|fca|fuel\s*(?:price\s*)?adjustment)\b", lower):
+                data["arrears"] = _amount_at_end(line)
 
     section = "unknown"
     for line in lines:
@@ -1133,10 +1231,13 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
 
     for index, line in enumerate(lines):
         lower = line.lower()
-        if re.search(r"sanctioned?\s*load|san\s*load", lower):
-            amount = _amount_at_end(line)
-            if amount is not None:
-                data["sanctioned_load_kw"] = amount
+        if re.search(
+            r"sanctioned?\s*load|san\s*load|\bload\s*\(?k?w?\)?|(?:^|\W)sl(?:$|\W)",
+            lower,
+        ):
+            sanctioned_load = _extract_sanctioned_load(lines[index : index + 3])
+            if sanctioned_load is not None:
+                data["sanctioned_load_kw"] = sanctioned_load
         if re.search(
             r"(?:^|\W)m(?:ultiplying)?\.?\s*f(?:actor)?(?:$|\W)|\bm\.?f\.?\b", lower
         ):
@@ -1248,7 +1349,10 @@ def _parse_distribution_bill(text: str, provider: str) -> ExtractionWrapper:
             if amount is not None:
                 printed_current_bill_found = True
                 data["current_bill"] = amount
-        if re.search(r"\barrears\b|outstanding\s*(balance|amount)", lower):
+        if re.search(
+            r"\barrears?\b|outstanding\s*(balance|amount)|previous\s*balance|unpaid\s*dues?",
+            lower,
+        ) and not re.search(r"\b(?:fpa|fca|fuel\s*(?:price\s*)?adjustment)\b", lower):
             amount = _amount_at_end(line)
             if amount is not None and "total electricity charges" not in lower:
                 data["arrears"] = amount
@@ -1460,6 +1564,13 @@ Also return internal keys multiplying_factor and history.
 Filename: {filename}
 Never invent missing or redacted values; use null and [].
 KESC_* means provider KE.
+Always look for the printed "Sanctioned Load" / "Load (kW)" / "SL" field on KE, LESCO, and IESCO bills:
+- Do NOT confuse "Sanctioned Load" with "Connected Load". On KE bills, Connected Load and Sanctioned Load often sit side-by-side in the OCR text (for example "3 3", "2 2", or "8 8"); OCR may merge them into "33", "22", or "88" — extract ONLY the single Sanctioned Load value (for example 3, 2, or 8), NOT 33/22/88 and NOT 3.3/2.2/8.8.
+- On IESCO and LESCO bills, ignore nearby reference codes, phase numbers, or dates; extract only the actual load printed next to "LOAD" / "SANCTIONED LOAD".
+- Preserve decimal points only when a decimal point is actually printed (for example 3.5 or 1.5). Use null only when no Sanctioned Load / Load / SL field is actually printed.
+Arrears & FPA rule:
+- "arrears" must come ONLY from an explicit "Arrears", "Previous Balance", "Unpaid Dues", or "Outstanding Balance" line/field. Never put an arrears amount inside "charges" (for example as "surcharge"). If arrears is printed as 0 or blank, return 0 or null. Never derive arrears from FPA, a surcharge, payable amount, due date, or current_bill.
+- Always check for a printed "FPA" / "Fuel Price Adjustment" / "FCA" line on IESCO, LESCO, and KE bills. Whenever FPA is non-zero, include it in "charges" with {{"type": "fpa", "amount": <value>}}, and never skip it.
 Credits and subsidies are negative. Dates use YYYY-MM-DD (bill_month YYYY-MM).
 Double-check bill_month and extract it in YYYY-MM format whenever a billing month/date is visible in the OCR text.
 For due_date, check both the top header box and the bottom payment stub. Look for "DUE DATE", "PAY BY",
@@ -1520,6 +1631,7 @@ OCR text:
                     ]
 
             numeric_fields = (
+                "sanctioned_load_kw",
                 "total_charges",
                 "total_taxes",
                 "current_bill",
